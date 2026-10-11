@@ -13,6 +13,7 @@ import 'services/email_repository.dart';
 import 'models/widget_snapshot.dart';
 import 'services/firebase_push_platform.dart';
 import 'services/home_widget_service.dart';
+import 'services/local_first_email_repository.dart';
 import 'services/local_schedule_service.dart';
 import 'services/notification_service.dart';
 import 'services/push_messaging_service.dart';
@@ -110,8 +111,17 @@ class _AgentAmarAppState extends State<AgentAmarApp> {
         // token + auth state and drops to Login — once, no matter how many
         // requests fail at the same time.
         onUnauthorized: () => _authController.onSessionExpired(),
+        onAuthorized: () => _authController.markReachable(),
       );
-      _repository = ApiEmailRepository(client: apiClient);
+      // Local-first (Phase 20): every email the device sees is written to its
+      // own SQLite store, so a dead tunnel or no signal shows the inbox you
+      // had rather than an error screen.
+      _repository = LocalFirstEmailRepository(
+        inner: ApiEmailRepository(client: apiClient),
+        // Same client, so the outbox drain is authenticated as this user and
+        // shares the 401 handling above.
+        client: apiClient,
+      );
       _deepLinks = widget.deepLinkPort ?? AppLinksDeepLinkPort();
       _authController = AuthController(
         repository: _repository,
@@ -149,11 +159,14 @@ class _AgentAmarAppState extends State<AgentAmarApp> {
   EmailRepository _resolveRepository() {
     // In tests an InboxController is usually injected with its own repository;
     // fall back to a plain API repository otherwise.
-    return ApiEmailRepository(
-      client: ApiClient(
-        tokenProvider: () => _authController.sessionToken,
-        onUnauthorized: () => _authController.onSessionExpired(),
-      ),
+    final client = ApiClient(
+      tokenProvider: () => _authController.sessionToken,
+      onUnauthorized: () => _authController.onSessionExpired(),
+      onAuthorized: () => _authController.markReachable(),
+    );
+    return LocalFirstEmailRepository(
+      inner: ApiEmailRepository(client: client),
+      client: client,
     );
   }
 

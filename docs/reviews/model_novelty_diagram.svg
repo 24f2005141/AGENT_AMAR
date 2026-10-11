@@ -130,28 +130,28 @@
     <text x="45" y="410" fill="#93c5fd" font-size="11" font-weight="700">CONFIDENT (P_max ≥ 0.70)</text>
     <text x="45" y="428" fill="#e2e8f0" font-size="10">• Accept Local ML Label</text>
     <text x="45" y="444" fill="#e2e8f0" font-size="10">• Skip LLM completely</text>
-    <text x="45" y="460" fill="#34d399" font-size="10.5" font-weight="600">↳ 68.4% of all emails</text>
+    <text x="45" y="460" fill="#34d399" font-size="10.5" font-weight="600">↳ 77.6% in the 58-email benchmark</text>
     <text x="45" y="474" fill="#38bdf8" font-size="9.5">Cost: $0.00 | Latency: 3ms</text>
 
     <rect x="245" y="390" width="200" height="95" rx="6" fill="#4c0519" stroke="#fb7185" stroke-width="1"/>
     <text x="255" y="410" fill="#fda4af" font-size="11" font-weight="700">UNCERTAIN (P_max &lt; 0.70)</text>
-    <text x="255" y="428" fill="#e2e8f0" font-size="10">• Escalate to Layer 2 (LLM)</text>
+    <text x="255" y="428" fill="#e2e8f0" font-size="10">• Escalate to selected decision mode</text>
     <text x="255" y="444" fill="#e2e8f0" font-size="10">• Ambiguity / Conflict</text>
-    <text x="255" y="460" fill="#fbbf24" font-size="10.5" font-weight="600">↳ 31.6% escalated</text>
+    <text x="255" y="460" fill="#fbbf24" font-size="10.5" font-weight="600">↳ 22.4% escalated in benchmark</text>
     <text x="255" y="474" fill="#cbd5e1" font-size="9.5">Preserves frontier accuracy</text>
 
     <!-- Downward arrow -->
     <path d="M 240 290 L 240 305" stroke="#94a3b8" stroke-width="1.5" marker-end="url(#m-arrow)"/>
     <path d="M 345 485 L 345 520" stroke="#fb7185" stroke-width="1.5" marker-end="url(#m-arrow)"/>
 
-    <!-- Layer 2: LLM Fallback Service -->
+    <!-- Layer 2: Selectable Decision Service -->
     <rect x="20" y="520" width="440" height="135" rx="8" fill="url(#m-grad-rose)" stroke="#f43f5e" stroke-width="1.2"/>
-    <text x="35" y="545" fill="#fda4af" font-size="13" font-weight="600">Layer 2: Structured LLM Client (Gemini / Claude / Local LLM)</text>
-    <text x="35" y="567" fill="#cbd5e1" font-size="11">Prompt: System instructions + 15-class category constraint + normalized email</text>
-    <text x="35" y="585" fill="#94a3b8" font-size="10.5">• Structured Output Validation: JSON Schema enforcement</text>
-    <text x="35" y="601" fill="#94a3b8" font-size="10.5">• Output: category, subcategory, importance_estimate, reasoning</text>
-    <text x="35" y="619" fill="#94a3b8" font-size="10.5">• Fallback safety: If API timeout ➔ Revert to deterministic precedence</text>
-    <text x="35" y="639" fill="#34d399" font-size="10.5" font-weight="600">Output Shape: Categorical Discrete Label c* ∈ TriageCategory</text>
+    <text x="35" y="545" fill="#fda4af" font-size="13" font-weight="600">Layer 2: Selectable Shared Decision Service</text>
+    <text x="35" y="567" fill="#cbd5e1" font-size="11">One bounded state + typed questions reused by all four agents</text>
+    <text x="35" y="585" fill="#94a3b8" font-size="10.5">• Conventional: Gemini primary with automatic Groq fallback</text>
+    <text x="35" y="601" fill="#94a3b8" font-size="10.5">• Jev: OpenRouter Decisions API | Laya: local typed checkpoint</text>
+    <text x="35" y="619" fill="#94a3b8" font-size="10.5">• Choice / noul outputs validated and confidence-gated</text>
+    <text x="35" y="639" fill="#34d399" font-size="10.5" font-weight="600">Unresolved fields fall back safely; deterministic precedence remains final</text>
 
     <!-- Active Learning Feedback Dataset -->
     <rect x="20" y="670" width="440" height="110" rx="8" fill="#1e293b" stroke="#475569" stroke-width="1.2"/>

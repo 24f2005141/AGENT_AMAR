@@ -21,11 +21,21 @@ class ApiClient {
   /// handling, and so a burst of concurrent 401s triggers a single logout.
   final void Function()? onUnauthorized;
 
+  /// Invoked on every successful response. Wired to
+  /// [AuthController.markReachable] so the "offline" / "session expired"
+  /// banners clear themselves the moment the backend answers again, without
+  /// every call site having to report success.
+  final void Function()? onAuthorized;
+
   /// Debounce: true after we've reported a session-expiry, reset on any 2xx.
   bool _sessionExpiredReported = false;
 
-  ApiClient({http.Client? client, this.tokenProvider, this.onUnauthorized})
-    : _client = client ?? http.Client();
+  ApiClient({
+    http.Client? client,
+    this.tokenProvider,
+    this.onUnauthorized,
+    this.onAuthorized,
+  }) : _client = client ?? http.Client();
 
   Uri _buildUri(String path, [Map<String, dynamic>? queryParameters]) {
     final base = ApiConfig.baseUrl.endsWith('/')
@@ -175,6 +185,7 @@ class ApiClient {
 
     if (response.statusCode >= 200 && response.statusCode < 300) {
       _sessionExpiredReported = false; // the session is healthy again
+      onAuthorized?.call();
       return decodedBody;
     }
 

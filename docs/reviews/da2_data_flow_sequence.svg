@@ -36,7 +36,7 @@
 
   <!-- Title & Subtitle -->
   <text x="700" y="45" text-anchor="middle" fill="#f8fafc" font-size="22" font-weight="700" letter-spacing="0.8">AGENT AMAR: END-TO-END DATA FLOW &amp; PROCESSING PIPELINE</text>
-  <text x="700" y="70" text-anchor="middle" fill="#94a3b8" font-size="13">Detailed Functional Architecture: Gmail Sync &rarr; Multi-Agent Intelligence &rarr; Cryptographic Store &rarr; Flutter UI</text>
+  <text x="700" y="70" text-anchor="middle" fill="#94a3b8" font-size="13">Gmail Sync &#8594; Deterministic Agents &#8594; Selectable Decision Layer &#8594; Encrypted State &#8594; Flutter UI</text>
 
   <!-- ==================== ACTORS / SWIMLANES (COLUMNS) ==================== -->
   <!-- Column 1: External Services -->
@@ -65,7 +65,7 @@
   <text x="65" y="180" fill="#60a5fa" font-size="12" font-weight="600">Gmail OAuth 2.0</text>
   <text x="65" y="200" fill="#cbd5e1" font-size="10.5">• Bearer authentication</text>
   <text x="65" y="216" fill="#cbd5e1" font-size="10.5">• Isolated per-user tokens</text>
-  <text x="65" y="232" fill="#cbd5e1" font-size="10.5">• Read-only scopes (Security)</text>
+  <text x="65" y="232" fill="#cbd5e1" font-size="10.5">• Auth sessions + per-user OAuth credentials</text>
 
   <!-- Gmail History API -->
   <rect x="55" y="275" width="190" height="120" rx="8" fill="#1f2937" stroke="#374151" stroke-width="1"/>
@@ -94,24 +94,24 @@
   <text x="65" y="671" fill="#cbd5e1" font-size="10.5">• Phishing heuristics check</text>
   <text x="65" y="687" fill="#cbd5e1" font-size="10.5">• Sender domain trust level</text>
   <text x="65" y="703" fill="#cbd5e1" font-size="10.5">• UTF-8 safe text stream</text>
-  <text x="65" y="725" fill="#38bdf8" font-size="10.5" font-weight="600">Dispatches Clean Object &rarr;</text>
+  <text x="65" y="725" fill="#38bdf8" font-size="10.5" font-weight="600">Dispatches Clean Object &#8594;</text>
 
   <!-- ==================== COLUMN 2 DETAILS ==================== -->
   <!-- Triage Agent -->
   <rect x="295" y="155" width="340" height="235" rx="8" fill="url(#seq-grad-purple)" stroke="#9333ea" stroke-width="1.2"/>
-  <text x="310" y="180" fill="#c084fc" font-size="13" font-weight="700">Triage Agent (Cascaded Novelty A)</text>
+  <text x="310" y="180" fill="#c084fc" font-size="13" font-weight="700">Deterministic-First Agent Pipeline</text>
   <text x="310" y="200" fill="#f8fafc" font-size="11" font-weight="600">Layer 1: Deterministic Domain &amp; Keyword Rules</text>
   <text x="320" y="216" fill="#cbd5e1" font-size="10">• Scans Important_Senders &amp; Academic circular patterns</text>
 
   <text x="310" y="238" fill="#38bdf8" font-size="11" font-weight="600">Layer 1.5: Calibrated TF-IDF + Logistic Regression (C=30)</text>
-  <text x="320" y="254" fill="#cbd5e1" font-size="10">• Sparse n-gram vector x &isin; ℝ^D, D &approx; 10,000</text>
-  <text x="320" y="270" fill="#cbd5e1" font-size="10">• Softmax logits: z = W&middot;x + b over 15 classes</text>
-  <text x="320" y="286" fill="#cbd5e1" font-size="10">• Threshold Gate: P_max &ge; 0.70 &rarr; Accept Local ML (3 ms)</text>
+  <text x="320" y="254" fill="#cbd5e1" font-size="10">• Sparse n-gram vector x &#8712; R^D, D approximately 10,000</text>
+  <text x="320" y="270" fill="#cbd5e1" font-size="10">• Softmax logits: z = W x + b over 15 classes</text>
+  <text x="320" y="286" fill="#cbd5e1" font-size="10">• Threshold Gate: P_max &#8805; 0.70 &#8594; accept local ML</text>
 
-  <text x="310" y="308" fill="#f43f5e" font-size="11" font-weight="600">Layer 2: Structured LLM Fallback (Gemini / Claude / Local)</text>
-  <text x="320" y="324" fill="#cbd5e1" font-size="10">• Invoked ONLY when P_max &lt; 0.70 or signals conflict</text>
-  <text x="320" y="340" fill="#cbd5e1" font-size="10">• 77.6% of emails handled locally (Avoids LLM API costs)</text>
-  <text x="310" y="365" fill="#34d399" font-size="11" font-weight="600">Output: TriageCategory &isin; {INTERNSHIP, EXAM, ...}</text>
+  <text x="310" y="308" fill="#f43f5e" font-size="11" font-weight="600">Layer 2: Shared typed DecisionService</text>
+  <text x="320" y="324" fill="#cbd5e1" font-size="10">• Conventional: Gemini &#8594; Groq | Jev: OpenRouter Decisions</text>
+  <text x="320" y="340" fill="#cbd5e1" font-size="10">• Laya: local typed checkpoint; all outputs confidence-gated</text>
+  <text x="310" y="365" fill="#34d399" font-size="11" font-weight="600">One bundle serves category, actions, dates, priority and review</text>
 
   <!-- Action Agent -->
   <rect x="295" y="405" width="160" height="175" rx="8" fill="#1f2937" stroke="#374151" stroke-width="1"/>
@@ -122,7 +122,7 @@
   <text x="305" y="498" fill="#94a3b8" font-size="10">• Form &amp; URL mapping</text>
   <text x="305" y="514" fill="#94a3b8" font-size="10">• Structured Action JSON</text>
   <text x="305" y="530" fill="#94a3b8" font-size="10">• LLM backup on failure</text>
-  <text x="305" y="555" fill="#38bdf8" font-size="10" font-weight="600">A = {a_1, ..., a_m}</text>
+  <text x="305" y="555" fill="#38bdf8" font-size="10" font-weight="600">Typed action decisions + evidence</text>
 
   <!-- Deadline Agent -->
   <rect x="475" y="405" width="160" height="175" rx="8" fill="#1f2937" stroke="#374151" stroke-width="1"/>
@@ -133,13 +133,13 @@
   <text x="485" y="498" fill="#94a3b8" font-size="10">• Anchors to received_at</text>
   <text x="485" y="514" fill="#94a3b8" font-size="10">• ISO-8601 UTC string</text>
   <text x="485" y="530" fill="#94a3b8" font-size="10">• Ambiguity flag</text>
-  <text x="485" y="555" fill="#38bdf8" font-size="10" font-weight="600">D = {d_1, ..., d_n}</text>
+  <text x="485" y="555" fill="#38bdf8" font-size="10" font-weight="600">Typed DEADLINE / EVENT_DATE result</text>
 
   <!-- Priority Agent -->
   <rect x="295" y="595" width="340" height="165" rx="8" fill="url(#seq-grad-amber)" stroke="#d97706" stroke-width="1.2"/>
   <text x="310" y="620" fill="#fcd34d" font-size="13" font-weight="700">Priority Agent (Context Engine)</text>
   <text x="310" y="640" fill="#cbd5e1" font-size="10.5">Deterministic Scoring Function:</text>
-  <text x="320" y="658" fill="#f8fafc" font-size="10.5">S = 0.35&middot;W_band + 0.25&middot;W_sender + 0.25&middot;W_prox + 0.15&middot;W_act</text>
+  <text x="320" y="658" fill="#f8fafc" font-size="10.5">S = 0.35 W_band + 0.25 W_sender + 0.25 W_prox + 0.15 W_act</text>
   <text x="310" y="678" fill="#cbd5e1" font-size="10.5">• Proximity: OVERDUE | WITHIN_1H | WITHIN_24H | WITHIN_7D</text>
   <text x="310" y="694" fill="#cbd5e1" font-size="10.5">• Sender Authority: CRITICAL (+30) | HIGH (+15) | LOW_TRUST (-20)</text>
   <text x="310" y="710" fill="#cbd5e1" font-size="10.5">• Category Band: HIGH_VALUE (+25) | LOW_BAND (-30)</text>
@@ -163,16 +163,16 @@
   <text x="695" y="210" fill="#a7f3d0" font-size="14" font-weight="700">AMAR Orchestrator</text>
   <text x="695" y="230" fill="#f8fafc" font-size="11.5" font-weight="600">Deterministic Arbitration Matrix</text>
 
-  <text x="695" y="252" fill="#cbd5e1" font-size="10.5">• Rule R1: Low Category + Actions != &empty; &rarr;</text>
+  <text x="695" y="252" fill="#cbd5e1" font-size="10.5">• Rule R1: Low Category + Actions present &#8594;</text>
   <text x="705" y="268" fill="#fcd34d" font-size="10">Set needs_human_review=True, prevent auto-archive</text>
 
-  <text x="695" y="288" fill="#cbd5e1" font-size="10.5">• Rule R2: Deadline &lt; 24h + Priority == LOW &rarr;</text>
+  <text x="695" y="288" fill="#cbd5e1" font-size="10.5">• Rule R2: Deadline &lt; 24h + Priority == LOW &#8594;</text>
   <text x="705" y="304" fill="#fcd34d" font-size="10">Clamp Priority to HIGH / CRITICAL</text>
 
-  <text x="695" y="324" fill="#cbd5e1" font-size="10.5">• Rule R3: Institutional Domain Safeguard &rarr;</text>
+  <text x="695" y="324" fill="#cbd5e1" font-size="10.5">• Rule R3: Institutional Domain Safeguard &#8594;</text>
   <text x="705" y="340" fill="#fcd34d" font-size="10">*@college.edu NEVER labeled SPAM or PROMOTIONAL</text>
 
-  <text x="695" y="360" fill="#cbd5e1" font-size="10.5">• Rule R4: Conflicting Agent Timestamps &rarr;</text>
+  <text x="695" y="360" fill="#cbd5e1" font-size="10.5">• Rule R4: Conflicting Agent Timestamps &#8594;</text>
   <text x="705" y="376" fill="#fcd34d" font-size="10">Deduplicate, select nearest valid future deadline</text>
 
   <text x="695" y="405" fill="#38bdf8" font-size="11" font-weight="600">Generates: Final Decision Object</text>
@@ -192,8 +192,8 @@
   <!-- Active Learning Feedback Loop -->
   <rect x="685" y="635" width="310" height="145" rx="8" fill="#111827" stroke="#374151" stroke-width="1"/>
   <text x="695" y="660" fill="#f8fafc" font-size="12" font-weight="600">Feedback Dataset &amp; Active Retraining</text>
-  <text x="695" y="680" fill="#94a3b8" font-size="10">• User corrections in Flutter &rarr; feedback_corrections</text>
-  <text x="695" y="696" fill="#94a3b8" font-size="10">• Offline retraining triggered on &ge; 25 verified records</text>
+  <text x="695" y="680" fill="#94a3b8" font-size="10">• User corrections in Flutter &#8594; feedback_corrections</text>
+  <text x="695" y="696" fill="#94a3b8" font-size="10">• Offline retraining triggered on &#8805; 25 verified records</text>
   <text x="695" y="712" fill="#94a3b8" font-size="10">• Cross-validation accuracy check protects regression</text>
   <text x="695" y="728" fill="#94a3b8" font-size="10">• Atomic model hot-reload in memory</text>
   <text x="695" y="750" fill="#38bdf8" font-size="10.5" font-weight="600">Continuous Human-in-the-Loop Learning</text>
@@ -214,8 +214,8 @@
   <text x="1055" y="246" fill="#cbd5e1" font-size="10.5">• Deadline Check Loop: Interval = 60s</text>
   <text x="1055" y="262" fill="#cbd5e1" font-size="10.5">• Reminder Loop: Polling interval = 30s</text>
   <text x="1055" y="280" fill="#f8fafc" font-size="11" font-weight="600">Continuous Proximity Escalation Ladder:</text>
-  <text x="1055" y="298" fill="#fde047" font-size="10.5">NORMAL &rarr; REMINDER &rarr; URGENT &rarr; ALARM</text>
-  <text x="1055" y="318" fill="#cbd5e1" font-size="10">• Computes &Delta;t = T_due - T_now</text>
+  <text x="1055" y="298" fill="#fde047" font-size="10.5">NORMAL &#8594; REMINDER &#8594; URGENT &#8594; ALARM</text>
+  <text x="1055" y="318" fill="#cbd5e1" font-size="10">• Computes delta-t = T_due - T_now</text>
   <text x="1055" y="334" fill="#34d399" font-size="10.5" font-weight="600">Emits PENDING notification rows</text>
 
   <!-- Push Notification Service -->
@@ -225,26 +225,26 @@
   <text x="1055" y="421" fill="#94a3b8" font-size="10.5">• Wakes terminated mobile background states</text>
   <text x="1055" y="437" fill="#94a3b8" font-size="10.5">• Payload carries IDs ONLY (Zero PII leak)</text>
   <text x="1055" y="453" fill="#94a3b8" font-size="10.5">• Idempotent push tracking (dispatched_at)</text>
-  <text x="1055" y="469" fill="#38bdf8" font-size="10.5">Dispatches to iOS / Android / Desktop &rarr;</text>
+  <text x="1055" y="469" fill="#38bdf8" font-size="10.5">Dispatches to iOS / Android / Desktop &#8594;</text>
 
   <!-- FastAPI REST Gateway -->
   <rect x="1045" y="495" width="300" height="100" rx="8" fill="#1f2937" stroke="#374151" stroke-width="1"/>
   <text x="1055" y="520" fill="#38bdf8" font-size="12" font-weight="600">FastAPI REST Endpoints (/api/v1)</text>
   <text x="1055" y="540" fill="#cbd5e1" font-size="10">• /emails, /deadlines, /reminders, /notifications</text>
-  <text x="1055" y="556" fill="#cbd5e1" font-size="10">• Frozen Pydantic Data Transfer Objects (DTOs)</text>
-  <text x="1055" y="572" fill="#cbd5e1" font-size="10">• Sub-10 ms REST response latency</text>
+  <text x="1055" y="556" fill="#cbd5e1" font-size="10">• GET / PUT /system/ai-mode with persisted selection</text>
+  <text x="1055" y="572" fill="#cbd5e1" font-size="10">• Dual-stack IPv4 / IPv6 local-network binding</text>
 
   <!-- Flutter Client Application -->
   <rect x="1045" y="610" width="300" height="235" rx="8" fill="url(#seq-grad-blue)" stroke="#3b82f6" stroke-width="1.5"/>
   <text x="1055" y="635" fill="#93c5fd" font-size="13.5" font-weight="700">Flutter Mobile &amp; Desktop Client</text>
   <text x="1055" y="655" fill="#f8fafc" font-size="11" font-weight="600">Intelligent Attention Interface:</text>
-  <text x="1065" y="675" fill="#cbd5e1" font-size="10.5">&bull; Home Inbox: Intelligent categorized feed</text>
-  <text x="1065" y="693" fill="#cbd5e1" font-size="10.5">&bull; Deadlines Screen: Visual proximity ladder</text>
-  <text x="1065" y="711" fill="#cbd5e1" font-size="10.5">&bull; Needs Attention: Low-confidence human review</text>
-  <text x="1065" y="729" fill="#cbd5e1" font-size="10.5">&bull; Reminders: Snooze, complete, custom notes</text>
-  <text x="1065" y="747" fill="#cbd5e1" font-size="10.5">&bull; Local Notifications &amp; Sound Alerts</text>
-  <text x="1065" y="765" fill="#cbd5e1" font-size="10.5">&bull; Modal Alarm Dialog for CRITICAL deadlines</text>
-  <text x="1065" y="785" fill="#fde047" font-size="10.5" font-weight="600">&bull; User Re-labeling streams back to ML loop</text>
+  <text x="1065" y="675" fill="#cbd5e1" font-size="10.5">• Home Inbox: categorized feed</text>
+  <text x="1065" y="693" fill="#cbd5e1" font-size="10.5">• Deadlines and low-confidence review screens</text>
+  <text x="1065" y="711" fill="#cbd5e1" font-size="10.5">• Reminders, local notifications and alarms</text>
+  <text x="1065" y="729" fill="#cbd5e1" font-size="10.5">• Authenticated detail fetch after FCM tap</text>
+  <text x="1065" y="747" fill="#cbd5e1" font-size="10.5">• Profile: Gemini+Groq / Jev / Laya selector</text>
+  <text x="1065" y="765" fill="#cbd5e1" font-size="10.5">• Same-network backend URL via build define</text>
+  <text x="1065" y="785" fill="#fde047" font-size="10.5" font-weight="600">• User corrections return to the ML feedback loop</text>
 
   <!-- Downward arrows in Column 4 -->
   <path d="M 1195 345 L 1195 360" stroke="#94a3b8" stroke-width="1.5" marker-end="url(#seq-arrow)"/>

@@ -113,6 +113,17 @@ class Settings(BaseModel):
     deadline_check_interval_seconds: int = 60
     reminder_check_interval_seconds: int = 60
 
+    # --- Server retention (Phase 20, local-first) ---
+    # How many days the SERVER keeps a classified email before deleting it. The
+    # device holds the permanent corpus (docs/LOCAL_FIRST.md), so this only
+    # bounds the working window the backend needs to classify and notify.
+    #
+    # 0 = disabled (the default): deletion is opt-in, so upgrading can never
+    # silently remove a user's mail. Must exceed the delivery outbox TTL —
+    # `retention_service.sweep` refuses a window that could delete an email
+    # whose delivery is still queued.
+    retention_days: int = 0
+
     # --- Incremental Gmail sync (Phase 12) ---
     # First connect records a monitoring baseline (current historyId) and does
     # NOT ingest the historical unread inbox. Later cycles use the Gmail History

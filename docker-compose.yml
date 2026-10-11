@@ -1,7 +1,9 @@
 # Production-like local stack for Sorted.
 #
 # Roles are separated exactly as in production:
-#   api      — public HTTPS surface (behind your TLS proxy), scheduler OFF
+#   api      — the application, private to this network, scheduler OFF
+#   tunnel   — cloudflared; the ONLY public entry point. Terminates TLS at
+#              Cloudflare's edge, so no certs and no reverse proxy here.
 #   worker   — the ONE process that syncs Gmail and runs deadline/reminder
 #              cycles, scheduler ON
 #   db       — PostgreSQL (private network only; no published port)
@@ -51,11 +53,29 @@ services:
       # Only the worker runs the scheduler; N API replicas must not each
       # start their own Gmail sync loop.
       SCHEDULER_ENABLED: "false"
-    ports:
-      - "127.0.0.1:8000:8000"   # bind to loopback; terminate TLS in front
+    # No `ports:` on purpose — cloudflared reaches the API as `http://api:8000`
+    # on the internal compose network. Nothing binds on the host, so there is
+    # no local listener to firewall and no inbound port to open.
+    # For local debugging only: `docker compose port api 8000` after adding a
+    # temporary `127.0.0.1:8000:8000` mapping.
     depends_on:
       migrate:
         condition: service_completed_successfully
+
+  # Public HTTPS entry point. cloudflared dials OUT to Cloudflare's edge and
+  # TLS is terminated there, so this stack needs no certificates, no reverse
+  # proxy (Caddy/Nginx) and no inbound firewall rule — it works behind NAT.
+  #
+  # This is a dashboard-managed ("remote") tunnel: the public hostname and its
+  # service target live in the Cloudflare Zero Trust UI, not in a config.yml.
+  # Point the hostname at `http://api:8000` — NOT localhost, which inside this
+  # container means the container itself.
+  tunnel:
+    image: cloudflare/cloudflared:latest
+    restart: unless-stopped
+    command: tunnel --no-autoupdate run --token ${TUNNEL_TOKEN:?TUNNEL_TOKEN is required}
+    depends_on:
+      - api
 
   worker:
     build: ./backend

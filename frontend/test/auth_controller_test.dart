@@ -99,35 +99,83 @@ void main() {
     expect(c.sessionToken, 'good');
   });
 
-  test('bootstrap with an expired token -> unauthenticated + store cleared', () async {
+  test('bootstrap with a rejected token stays signed in and flags expiry', () async {
     final repo = _FakeAuthRepo()
       ..meError = ApiException(statusCode: 401, message: 'nope', errorType: 'AuthRequiredError');
     final store = InMemoryAuthSessionStore('stale');
     final c = AuthController(repository: repo, store: store, deepLinks: FakeDeepLinkPort());
     await c.bootstrap();
-    expect(c.state, AuthState.unauthenticated);
-    expect(await store.read(), isNull);
+    // Only an explicit logout signs a user out. A 401 here is as likely to be
+    // a restarted backend as a real expiry, so the UI prompts instead.
+    expect(c.state, AuthState.authenticated);
+    expect(c.sessionExpired, isTrue);
+    expect(await store.read(), 'stale');
   });
 
-  test('bootstrap with a backend 5xx keeps the token', () async {
+  test('bootstrap with a backend 5xx stays signed in and goes offline', () async {
     final repo = _FakeAuthRepo()..meError = ApiException(statusCode: 503, message: 'down');
     final store = InMemoryAuthSessionStore('maybe-good');
     final c = AuthController(repository: repo, store: store, deepLinks: FakeDeepLinkPort());
     await c.bootstrap();
-    expect(c.state, AuthState.unauthenticated);
+    expect(c.state, AuthState.authenticated);
+    expect(c.isOffline, isTrue);
+    expect(c.sessionExpired, isFalse);
     expect(await store.read(), 'maybe-good');
   });
 
-  test('onSessionExpired is idempotent', () async {
+  test('bootstrap offline restores the cached profile', () async {
+    final store = InMemoryAuthSessionStore('tok');
+    // A previous online run cached the profile.
+    final warm = AuthController(
+        repository: _FakeAuthRepo(), store: store, deepLinks: FakeDeepLinkPort());
+    await warm.bootstrap();
+    expect(warm.currentUser?.googleEmail, 'p@gmail.com');
+
+    final offlineRepo = _FakeAuthRepo()
+      ..meError = ApiException(statusCode: 0, message: 'no route', errorType: 'NetworkError');
+    final cold = AuthController(
+        repository: offlineRepo, store: store, deepLinks: FakeDeepLinkPort());
+    await cold.bootstrap();
+    expect(cold.state, AuthState.authenticated);
+    expect(cold.isOffline, isTrue);
+    expect(cold.currentUser?.googleEmail, 'p@gmail.com');
+  });
+
+  test('onSessionExpired does not sign out and is idempotent', () async {
     final c = _make(_FakeAuthRepo(), token: 'good');
     await c.bootstrap();
     var notifications = 0;
     c.addListener(() => notifications++);
     await c.onSessionExpired();
     await c.onSessionExpired();
-    expect(c.state, AuthState.unauthenticated);
-    expect(c.sessionToken, isNull);
+    expect(c.state, AuthState.authenticated);
+    expect(c.sessionExpired, isTrue);
+    expect(c.sessionToken, 'good');
     expect(notifications, 1);
+  });
+
+  test('markReachable clears the offline and expired flags', () async {
+    final c = _make(_FakeAuthRepo(), token: 'good');
+    await c.bootstrap();
+    await c.onSessionExpired();
+    expect(c.sessionExpired, isTrue);
+    c.markReachable();
+    expect(c.sessionExpired, isFalse);
+    expect(c.isOffline, isFalse);
+  });
+
+  test('logout clears the token and the cached profile', () async {
+    final store = InMemoryAuthSessionStore('good');
+    final c = AuthController(
+        repository: _FakeAuthRepo(), store: store, deepLinks: FakeDeepLinkPort());
+    await c.bootstrap();
+    expect(await store.readUser(), isNotNull);
+
+    await c.logout();
+    expect(c.state, AuthState.unauthenticated);
+    expect(await store.read(), isNull);
+    // The next user of this device must not see the previous one's identity.
+    expect(await store.readUser(), isNull);
   });
 
   // --- deep-link OAuth (Phase 17) --------------------------------------

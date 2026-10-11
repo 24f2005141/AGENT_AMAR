@@ -8,6 +8,7 @@ import '../theme/responsive.dart';
 import 'profile_screen.dart';
 import '../widgets/alarm_dialog.dart';
 import '../widgets/attention_email_card.dart';
+import '../widgets/connection_banner.dart';
 import '../widgets/countdown_timer_view.dart';
 import '../widgets/email_list_card.dart';
 import '../widgets/pulsing_ai_badge.dart';
@@ -228,6 +229,18 @@ class HomeInboxScreen extends StatelessWidget {
         child: ListView(
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
           children: [
+            // The session survives a dead link and a rejected token alike
+            // (only an explicit sign-out ends it), so these banners are what
+            // tell the user the inbox below is the device's own copy.
+            if (authController?.sessionExpired ?? false)
+              ConnectionBanner.sessionExpired(
+                // Signing out is the user's decision, so it happens here, on a
+                // tap, and never automatically.
+                onSignIn: () => authController!.logout(),
+              )
+            else if (authController?.isOffline ?? false)
+              ConnectionBanner.offline(),
+
             // Gmail Connection Warning Banner if not connected
             if (!controller.isGmailConnected) ...[
               Container(

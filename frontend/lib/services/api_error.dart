@@ -72,7 +72,7 @@ class ApiException implements Exception {
   factory ApiException.networkError(dynamic error) {
     return ApiException(
       statusCode: 0,
-      message: 'Unable to connect to the Sorted backend. Please verify FastAPI is running at the configured Base URL.',
+      message: "Can't reach the server. Check your connection and try again.",
       errorType: 'NetworkError',
       rawBody: error.toString(),
     );
@@ -81,7 +81,7 @@ class ApiException implements Exception {
   factory ApiException.timeout() {
     return ApiException(
       statusCode: 408,
-      message: 'Request timed out while contacting the Sorted backend.',
+      message: "The server took too long to respond. Check your connection and try again.",
       errorType: 'Timeout',
     );
   }

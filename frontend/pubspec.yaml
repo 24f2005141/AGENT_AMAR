@@ -41,6 +41,13 @@ dependencies:
   flutter_timezone: ^3.0.1
   shared_preferences: ^2.3.2
   flutter_secure_storage: ^9.2.2
+
+  # Local-first store (Phase 20). The device — not the server — is the home of
+  # email metadata and decisions; see docs/LOCAL_FIRST.md. sqflite rather than
+  # drift on purpose: this project has no codegen step, and the row payload is
+  # `Email.toJson()`, so there is no second schema to drift out of sync.
+  sqflite: ^2.3.3
+  path: ^1.9.0
   firebase_core: ^3.8.0
   firebase_messaging: ^15.1.5
   app_links: ^6.4.1

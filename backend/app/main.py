@@ -47,6 +47,7 @@ from app.api import (
     monitor_router,
     reply_router,
     state_router,
+    sync_router,
     system_router,
 )
 from app.core import crypto
@@ -153,6 +154,7 @@ app.include_router(audit_router)
 app.include_router(devices_router)
 app.include_router(system_router)
 app.include_router(reply_router)
+app.include_router(sync_router)
 
 _intake_agent = MailIntakeAgent(settings)
 

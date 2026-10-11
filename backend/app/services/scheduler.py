@@ -38,6 +38,7 @@ from datetime import datetime, timezone
 from app.core.config import Settings, get_settings
 from app.core.logging_setup import secure_logger
 from app.db.session import db_session
+from app.services import delivery_service, retention_service
 from app.services.deadline_monitor_service import DeadlineMonitorService
 
 logger = secure_logger("agent_amar.scheduler")
@@ -180,10 +181,34 @@ class MonitorScheduler:
             result.notifications_created,
         )
 
+    def _retention_cycle(self) -> None:
+        """Prune the delivery outbox and (if enabled) age out old emails.
+
+        Piggybacks on the reminder loop rather than adding a fourth timer: both
+        are cheap bookkeeping, and housekeeping that runs a few times an hour
+        is as good as housekeeping that runs on its own schedule. Failure is
+        logged and swallowed — retention must never take the scheduler down.
+        """
+        try:
+            with db_session() as session:
+                pruned = delivery_service.prune(session)
+                swept = retention_service.sweep(
+                    session, retention_days=self.settings.retention_days
+                )
+            if pruned or swept:
+                logger.info(
+                    "retention: deliveries_pruned=%d emails_swept=%d",
+                    pruned,
+                    swept,
+                )
+        except Exception:  # noqa: BLE001 - housekeeping is never fatal
+            logger.exception("retention cycle failed")
+
     def _reminder_cycle(self) -> None:
         logger.info("reminder check started")
         with db_session() as session:
             result = DeadlineMonitorService(session).run_reminder_check()
+        self._retention_cycle()
         self.cycles["reminder"] += 1
         self.last_reminder_check = _utcnow()
         logger.info(

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -45,6 +46,20 @@ class AuthController extends ChangeNotifier {
   bool _gmailConnected = false;
   String? _errorMessage;
 
+  /// The backend could not be reached on the last attempt.
+  ///
+  /// The session is untouched and the user stays signed in: the UI shows what
+  /// the device already has, and anything that genuinely needs the network
+  /// reports "can't reach the server" at the point of use.
+  bool _offline = false;
+
+  /// The backend rejected our session token.
+  ///
+  /// This does **not** sign the user out — see [onSessionExpired]. The flag
+  /// lets the UI prompt for a fresh sign-in while the cached corpus stays on
+  /// screen.
+  bool _sessionExpired = false;
+
   StreamSubscription<Uri>? _linkSub;
   Completer<void>? _pendingOAuth;
   bool _disposed = false;
@@ -69,6 +84,13 @@ class AuthController extends ChangeNotifier {
   bool get gmailConnected => _gmailConnected;
   String? get errorMessage => _errorMessage;
   bool get isAuthenticated => _state == AuthState.authenticated;
+
+  /// True while the backend is unreachable. The user is still signed in.
+  bool get isOffline => _offline;
+
+  /// True once the backend has rejected the stored session. The user is not
+  /// signed out; the UI should offer to sign in again.
+  bool get sessionExpired => _sessionExpired;
 
   // -- default platform hooks (Custom Tab; fall back to the full browser) -----
 
@@ -101,19 +123,30 @@ class AuthController extends ChangeNotifier {
         final me = await _repository.getCurrentUser();
         _currentUser = me.user;
         _gmailConnected = me.gmailConnected;
+        _offline = false;
+        _sessionExpired = false;
+        await _cacheUser();
         _set(state: AuthState.authenticated);
         await _fireAuthenticated();
         return;
       } on ApiException catch (e) {
+        // Holding a token means this device has signed in and has not signed
+        // out. Neither a dead link nor a rejected token is the user asking to
+        // be logged out, so the session survives both and only [logout] ends
+        // it. The two cases differ in what the UI should say, not in whether
+        // the user stays in the app.
         if (e.isAuthExpired) {
-          await _clearSession();
-          _set(state: AuthState.unauthenticated);
+          _sessionExpired = true;
         } else {
-          _set(state: AuthState.unauthenticated, error: 'Could not reach Sorted.');
+          _offline = true;
         }
       } catch (_) {
-        _set(state: AuthState.unauthenticated, error: 'Could not reach Sorted.');
+        _offline = true;
       }
+      // Fell through: restore the last known profile and stay signed in on
+      // cached data rather than bouncing to Login.
+      await _restoreCachedUser();
+      _set(state: AuthState.authenticated, error: null);
     } else {
       _set(state: AuthState.unauthenticated);
     }
@@ -279,6 +312,39 @@ class AuthController extends ChangeNotifier {
       final me = await _repository.getCurrentUser();
       _currentUser = me.user;
       _gmailConnected = me.gmailConnected;
+      _offline = false;
+      _sessionExpired = false;
+      await _cacheUser();
+    } catch (_) {}
+  }
+
+  /// Persist the profile so the next cold start can render a signed-in UI
+  /// without the network. Best-effort: never fails a sign-in.
+  Future<void> _cacheUser() async {
+    final user = _currentUser;
+    if (user == null) return;
+    try {
+      await _store.writeUser(
+        jsonEncode({'user': user.toJson(), 'gmail_connected': _gmailConnected}),
+      );
+    } catch (_) {}
+  }
+
+  /// Restore the profile cached by [_cacheUser]. Leaves [currentUser] null when
+  /// nothing is cached — the UI already treats that as "signed in, name
+  /// unknown" rather than an error.
+  Future<void> _restoreCachedUser() async {
+    if (_currentUser != null) return;
+    try {
+      final raw = await _store.readUser();
+      if (raw == null || raw.isEmpty) return;
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map<String, dynamic>) return;
+      final user = decoded['user'];
+      if (user is Map<String, dynamic>) {
+        _currentUser = AppUserDto.fromJson(user);
+      }
+      _gmailConnected = decoded['gmail_connected'] == true;
     } catch (_) {}
   }
 
@@ -296,15 +362,34 @@ class AuthController extends ChangeNotifier {
       await _repository.logout(fcmToken: null);
     } catch (_) {}
     await _clearSession();
+    _offline = false;
+    _sessionExpired = false;
     _set(state: AuthState.unauthenticated, error: null);
   }
 
-  /// A protected request came back "session expired" — drop back to Login.
-  /// Idempotent: a burst of concurrent 401s only clears state once.
+  /// A protected request came back "session expired".
+  ///
+  /// This deliberately does **not** sign the user out. Clearing the session
+  /// here is what used to drop people onto Login mid-session: at this layer a
+  /// 401 from a backend that has just restarted, or been pointed at a fresh
+  /// database, is indistinguishable from a genuine expiry, and the cost of
+  /// guessing wrong is the user losing their place and having to sign in
+  /// again. Flag it instead and let the UI offer a re-sign-in.
+  ///
+  /// Idempotent: a burst of concurrent 401s notifies once.
   Future<void> onSessionExpired() async {
-    if (_state == AuthState.unauthenticated && _sessionToken == null) return;
-    await _clearSession();
-    _set(state: AuthState.unauthenticated);
+    if (_sessionExpired) return;
+    _sessionExpired = true;
+    _set(state: _state);
+  }
+
+  /// A request succeeded, so the link and the session are both healthy.
+  /// Idempotent and cheap: called from [ApiClient] on every 2xx.
+  void markReachable() {
+    if (!_offline && !_sessionExpired) return;
+    _offline = false;
+    _sessionExpired = false;
+    _set(state: _state);
   }
 
   Future<void> _clearSession() async {

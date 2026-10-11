@@ -41,6 +41,7 @@ from app.repositories import (
     NotificationRepository,
     ProcessingRepository,
 )
+from app.services import delivery_service
 from app.services.audit_service import audit_record, audit_record_many
 from app.services.push_service import dispatch_unpushed
 
@@ -122,6 +123,13 @@ class PersistenceService:
                            "resource_id": eid, "user_pk": uid,
                            "detail": {"type": record.notifications[-1].notification_type}})
         audit_record_many(events)
+
+        # Phase 20 — queue the result for the user's devices (local-first).
+        # Runs on EVERY pass, not just notifying ones: the device's copy must
+        # track re-classifications and state changes, not only alerts.
+        # `enqueue` swallows its own failures — the row is already committed
+        # above and the device can still reach it via a full refresh.
+        delivery_service.enqueue(self.session, uid, record)
 
         # Phase 16 — backend push (own session, non-fatal). Fire only when this
         # pass created a notification so a re-process never re-pushes.

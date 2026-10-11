@@ -17,6 +17,15 @@ class AppUserDto {
     );
   }
 
+  /// Round-trips through [AppUserDto.fromJson]. The profile is cached on the
+  /// device so a cold start with no network can restore the signed-in UI
+  /// instead of dropping the user to Login.
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'google_email': googleEmail,
+        'display_name': displayName,
+      };
+
   String get label => (displayName?.isNotEmpty ?? false)
       ? displayName!
       : (googleEmail ?? 'Signed in');

@@ -639,3 +639,59 @@ class AuditEvent(Base):
     record_hash: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
 
     created_at: Mapped[datetime] = mapped_column(TZDateTime, default=utcnow)
+
+
+# --- Phase 20 — local-first delivery outbox -----------------------------
+class PendingDelivery(Base):
+    """One classified email waiting to reach the user's devices.
+
+    The local-first design (docs/LOCAL_FIRST.md) moves the email corpus onto
+    the device. The server still does the Gmail sync — that is the only way to
+    learn about mail while the app is closed — but what it produces is a
+    *message in transit*, not an archive: the device pulls it, stores it, and
+    the row is pruned.
+
+    No cursor is stored here. The device sends the highest ``id`` it already
+    holds (``GET /sync/deliveries?after=``) and the server answers with what
+    comes after it. That keeps multi-device correct for free — two devices
+    simply hold two different cursors — and leaves the server with no
+    per-device state to manage.
+
+    ``payload`` is the serialised ``EmailStateDetailOut``: exactly what
+    ``GET /emails/{id}`` would have returned, so the device stores an identical
+    row whichever path it came from. It is encrypted at rest like every other
+    content column — a delivery in flight is as sensitive as the mail itself.
+    """
+
+    __tablename__ = "pending_deliveries"
+    __table_args__ = (
+        # One pending row per email per user: a reprocess REPLACES the queued
+        # payload rather than queueing a second, stale copy.
+        UniqueConstraint("user_pk", "email_id", name="uq_delivery_user_email"),
+        # The id is a CURSOR, so it must never be reused. Plain
+        # `INTEGER PRIMARY KEY` in SQLite hands out max(id)+1, which means the
+        # row deleted by a re-queue frees its id for the replacement — the new
+        # payload would arrive with an id the device has already passed and be
+        # skipped forever. AUTOINCREMENT makes SQLite monotonic; Postgres
+        # identity columns already are.
+        {"sqlite_autoincrement": True},
+    )
+
+    #: Monotonic within the table — this IS the delivery cursor the device
+    #: compares against. Never reused, so a device can never miss a row.
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    user_pk: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    email_id: Mapped[str] = mapped_column(String(128), index=True, nullable=False)
+
+    payload: Mapped[str] = mapped_column(EncryptedString, nullable=False)
+
+    created_at: Mapped[datetime] = mapped_column(
+        TZDateTime, default=utcnow, index=True, nullable=False
+    )
+    #: Bumped on every re-queue so the TTL sweep measures staleness from the
+    #: last write, not the first.
+    updated_at: Mapped[datetime] = mapped_column(
+        TZDateTime, default=utcnow, onupdate=utcnow, nullable=False
+    )
