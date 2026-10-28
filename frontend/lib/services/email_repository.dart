@@ -135,6 +135,16 @@ abstract class EmailRepository {
   /// deletes anything, makes no Gmail call. Returns the number acknowledged.
   Future<int> clearAcknowledged();
 
+  /// Clear / resolve every active email whose deadline or timeline commitment
+  /// has expired in the past, even if the email is unread (`evenIfUnread = true`).
+  /// Completes pending actions, stops deadline monitoring, and drops the email
+  /// from the active feed. Never deletes anything in Gmail.
+  Future<int> clearExpiredDeadlines({bool evenIfUnread = true});
+
+  /// Cross out / dismiss the assigned deadline for an email so it no longer
+  /// appears in the Deadlines section or arms automatic deadline alarms.
+  Future<Email> dismissDeadline(String emailId);
+
   // Reminders
   Future<List<ReminderItem>> getReminders({String? status});
   Future<List<ReminderOutDto>> getEmailReminders(String emailId);
@@ -442,6 +452,21 @@ class ApiEmailRepository implements EmailRepository {
   Future<int> clearAcknowledged() async {
     final res = await _client.post('/api/v1/emails/clear-acknowledged');
     return (res as Map<String, dynamic>)['acknowledged'] as int? ?? 0;
+  }
+
+  @override
+  Future<int> clearExpiredDeadlines({bool evenIfUnread = true}) async {
+    final res = await _client.post(
+      '/api/v1/emails/clear-expired-deadlines?even_if_unread=$evenIfUnread',
+    );
+    return (res as Map<String, dynamic>)['cleared'] as int? ?? 0;
+  }
+
+  @override
+  Future<Email> dismissDeadline(String emailId) async {
+    final res = await _client.patch('/api/v1/emails//deadlines/dismiss');
+    final detail = EmailStateDetailOutDto.fromJson(res as Map<String, dynamic>);
+    return DtoMapper.mapEmailState(detail);
   }
 
   @override
@@ -967,6 +992,41 @@ class MockEmailRepository implements EmailRepository {
       }
     }
     return n;
+  }
+
+  @override
+  Future<int> clearExpiredDeadlines({bool evenIfUnread = true}) async {
+    _ensureInitialized();
+    final now = DateTime.now();
+    var n = 0;
+    for (var i = 0; i < _emails.length; i++) {
+      final e = _emails[i];
+      if (e.userState.isCompleted) continue;
+      if (e.analysis.deadline == null) continue;
+      if (!evenIfUnread && e.isUnread) continue;
+      if (e.analysis.deadline!.isBefore(now)) {
+        _emails[i] = e.copyWith(
+          userState: e.userState.copyWith(isCompleted: true),
+        );
+        n++;
+      }
+    }
+    return n;
+  }
+
+  @override
+  Future<Email> dismissDeadline(String emailId) async {
+    _ensureInitialized();
+    final idx = _emails.indexWhere((e) => e.id == emailId);
+    if (idx != -1) {
+      final e = _emails[idx];
+      final updated = e.copyWith(
+        analysis: e.analysis.copyWith(clearDeadline: true),
+      );
+      _emails[idx] = updated;
+      return updated;
+    }
+    throw Exception('Email not found');
   }
 
   @override

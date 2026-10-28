@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../models/notification_event.dart';
 import '../theme/app_theme.dart';
+import '../theme/responsive.dart';
 
 class AlarmDialog extends StatefulWidget {
   final NotificationEvent event;
@@ -81,37 +82,41 @@ class _AlarmDialogState extends State<AlarmDialog>
 
   @override
   Widget build(BuildContext context) {
-    return Center(
-      child: Material(
-        color: Colors.transparent,
-        child: AnimatedBuilder(
-          animation: _borderGlowAnimation,
-          builder: (context, child) {
-            return Container(
-              margin: const EdgeInsets.symmetric(horizontal: 20),
-              padding: const EdgeInsets.all(24),
-              decoration: BoxDecoration(
-                color: const Color(0xFF1B1B26),
-                borderRadius: BorderRadius.circular(24),
-                border: Border.all(
-                  color: AppColors.critical.withValues(alpha: _borderGlowAnimation.value),
-                  width: 2.5,
-                ),
-                boxShadow: [
-                  BoxShadow(
-                    color: AppColors.critical.withValues(alpha: _borderGlowAnimation.value * 0.4),
-                    blurRadius: 30,
-                    spreadRadius: 2,
+    return SafeArea(
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 440),
+          child: Material(
+            color: Colors.transparent,
+            child: AnimatedBuilder(
+              animation: _borderGlowAnimation,
+              builder: (context, child) {
+                return Container(
+                  margin: const EdgeInsets.symmetric(horizontal: 16),
+                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 18),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF1B1B26),
+                    borderRadius: BorderRadius.circular(24),
+                    border: Border.all(
+                      color: AppColors.critical.withValues(alpha: _borderGlowAnimation.value),
+                      width: 2.5,
+                    ),
+                    boxShadow: [
+                      BoxShadow(
+                        color: AppColors.critical.withValues(alpha: _borderGlowAnimation.value * 0.4),
+                        blurRadius: 30,
+                        spreadRadius: 2,
+                      ),
+                    ],
                   ),
-                ],
-              ),
-              child: child,
-            );
-          },
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.center,
-            children: [
+                  child: child,
+                );
+              },
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  children: [
               // Alarm Pulse Header
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
@@ -125,12 +130,16 @@ class _AlarmDialogState extends State<AlarmDialog>
                   children: [
                     const Icon(Icons.warning_amber_rounded, color: AppColors.critical, size: 18),
                     const SizedBox(width: 6),
-                    Text(
-                      'DEADLINE ALARM',
-                      style: AppTheme.mono(
-                        fontSize: 12,
-                        fontWeight: FontWeight.bold,
-                        color: AppColors.critical,
+                    Flexible(
+                      child: Text(
+                        'DEADLINE ALARM',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppTheme.mono(
+                          fontSize: 12,
+                          fontWeight: FontWeight.bold,
+                          color: AppColors.critical,
+                        ),
                       ),
                     ),
                   ],
@@ -160,22 +169,27 @@ class _AlarmDialogState extends State<AlarmDialog>
               const SizedBox(height: 12),
 
               Container(
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                 decoration: BoxDecoration(
                   color: AppColors.surface,
                   borderRadius: BorderRadius.circular(12),
                   border: Border.all(color: AppColors.critical.withValues(alpha: 0.3)),
                 ),
                 child: Row(
+                  mainAxisSize: MainAxisSize.min,
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
                     const Icon(Icons.alarm, color: AppColors.critical, size: 18),
                     const SizedBox(width: 8),
-                    Text(
-                      '5 MINUTES LEFT',
-                      style: AppTheme.countdown(
-                        fontSize: 16,
-                        color: AppColors.critical,
+                    Flexible(
+                      child: Text(
+                        '5 MINUTES LEFT',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppTheme.countdown(
+                          fontSize: 16,
+                          color: AppColors.critical,
+                        ),
                       ),
                     ),
                   ],
@@ -212,12 +226,17 @@ class _AlarmDialogState extends State<AlarmDialog>
                   ),
                   child: Row(
                     mainAxisAlignment: MainAxisAlignment.center,
+                    mainAxisSize: MainAxisSize.min,
                     children: [
                       const Icon(Icons.open_in_new, size: 18),
                       const SizedBox(width: 8),
-                      Text(
-                        'OPEN EMAIL',
-                        style: AppTheme.heading(fontSize: 14, color: AppColors.textDark),
+                      Flexible(
+                        child: Text(
+                          'OPEN EMAIL',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: AppTheme.heading(fontSize: 14, color: AppColors.textDark),
+                        ),
                       ),
                     ],
                   ),
@@ -225,55 +244,60 @@ class _AlarmDialogState extends State<AlarmDialog>
               ),
               const SizedBox(height: 10),
 
-              Row(
+              AdaptiveRow(
+                spacing: 10,
                 children: [
-                  Expanded(
-                    child: OutlinedButton(
-                      onPressed: () {
-                        Navigator.of(context).pop();
-                        widget.onSnoozeBriefly();
-                      },
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: AppColors.textSecondary,
-                        side: const BorderSide(color: AppColors.mutedSlate),
-                        padding: const EdgeInsets.symmetric(vertical: 12),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(12),
-                        ),
+                  OutlinedButton(
+                    onPressed: () {
+                      Navigator.of(context).pop();
+                      widget.onSnoozeBriefly();
+                    },
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: AppColors.textSecondary,
+                      side: const BorderSide(color: AppColors.mutedSlate),
+                      padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 8),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
                       ),
+                    ),
+                    child: Center(
                       child: Text(
                         'SNOOZE 10M',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                         style: AppTheme.label(fontSize: 11, color: AppColors.textSecondary),
                       ),
                     ),
                   ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: ElevatedButton(
-                      onPressed: () {
-                        Navigator.of(context).pop();
-                        widget.onMarkComplete();
-                      },
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: AppColors.surfaceElevated,
-                        foregroundColor: AppColors.success,
-                        padding: const EdgeInsets.symmetric(vertical: 12),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(12),
-                          side: const BorderSide(color: AppColors.success),
-                        ),
+                  ElevatedButton(
+                    onPressed: () {
+                      Navigator.of(context).pop();
+                      widget.onMarkComplete();
+                    },
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: AppColors.surfaceElevated,
+                      foregroundColor: AppColors.success,
+                      padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 8),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                        side: const BorderSide(color: AppColors.success),
                       ),
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          const Icon(Icons.check, size: 16, color: AppColors.success),
-                          const SizedBox(width: 4),
-                          Text(
+                    ),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(Icons.check, size: 16, color: AppColors.success),
+                        const SizedBox(width: 4),
+                        Flexible(
+                          child: Text(
                             'MARK DONE',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
                             style: AppTheme.label(fontSize: 11, color: AppColors.success),
                           ),
-                        ],
-                      ),
+                        ),
+                      ],
                     ),
                   ),
                 ],
@@ -282,6 +306,9 @@ class _AlarmDialogState extends State<AlarmDialog>
           ),
         ),
       ),
-    );
+    ),
+  ),
+),
+);
   }
 }

@@ -441,6 +441,79 @@ class PersistenceService:
             self.session.commit()
         return changed
 
+    def clear_expired_deadlines(
+        self, now: datetime | None = None, *, even_if_unread: bool = True
+    ) -> int:
+        """Bulk-resolve every active email whose deadline/timeline commitment has passed.
+
+        Marks ``is_completed = True`` and ``completion_source = 'user'`` on active
+        emails with past deadlines, even if unread (when ``even_if_unread=True``).
+        Completes all pending actions, marks deadline records as past, and stops
+        monitoring.
+        Never touches emails with future deadlines or emails with no deadlines.
+        Idempotent — returns the number of rows changed.
+        """
+        now = now or datetime.now(timezone.utc)
+        rows = self.emails.list(
+            user_pk=self.user_pk,
+            primary_category=None,
+            active=True,
+            limit=500,
+            now=now,
+        )
+        changed = 0
+        cleared_records: list[tuple[str, int | None]] = []
+        for record in rows:
+            if not even_if_unread and record.is_unread:
+                continue
+
+            # Check if this email has an expired deadline
+            has_expired_deadline = False
+            if record.deadline_is_past:
+                has_expired_deadline = True
+            elif record.deadlines:
+                for dl in record.deadlines:
+                    dl_dt = dl.deadline_datetime
+                    if dl_dt is not None:
+                        dl_dt_aware = dl_dt if dl_dt.tzinfo else dl_dt.replace(tzinfo=timezone.utc)
+                        if dl_dt_aware < now or dl.is_past:
+                            has_expired_deadline = True
+                            break
+                    elif dl.is_past:
+                        has_expired_deadline = True
+                        break
+
+            if not has_expired_deadline:
+                continue
+
+            for action in record.actions:
+                if action.status == "PENDING":
+                    self.actions.set_status(action, "COMPLETED")
+            for dl in record.deadlines:
+                dl.is_past = True
+                dl.is_monitoring = False
+                dl.monitoring_stopped_at = now
+
+            record.deadline_is_past = True
+            record.is_completed = True
+            if record.completed_at is None:
+                record.completed_at = now
+            record.completion_source = "user"
+            cleared_records.append((record.email_id, record.user_pk))
+            changed += 1
+
+        if changed:
+            self.session.commit()
+            for email_id, user_pk in cleared_records:
+                audit_record(
+                    "EMAIL_RESOLVED",
+                    "email",
+                    resource_id=email_id,
+                    user_pk=user_pk,
+                    detail={"via": "clear_expired_deadlines"},
+                )
+        return changed
+
     def set_action_status(
         self, email_id: str, action_ref: str, status: str
     ) -> tuple[EmailRecord, ActionRecord] | None:
@@ -457,6 +530,35 @@ class PersistenceService:
         self.session.commit()
         self.session.refresh(record)
         return record, action
+
+    def dismiss_deadlines(self, email_id: str) -> EmailRecord | None:
+        """Dismiss/cross out deadlines for an email.
+
+        Stops monitoring, marks deadlines as past, and sets deadline_datetime = None
+        so next_deadline_at resolves to None and the email is unassigned from deadlines.
+        """
+        record = self.emails.get_by_email_id(
+            email_id, user_pk=self.user_pk, with_children=True
+        )
+        if record is None or record.is_spam:
+            return None
+        now = datetime.now(timezone.utc)
+        for dl in record.deadlines:
+            dl.is_monitoring = False
+            dl.monitoring_stopped_at = now
+            dl.is_past = True
+            dl.deadline_datetime = None
+        record.deadline_is_past = True
+        self.session.commit()
+        self.session.refresh(record)
+        audit_record(
+            "DEADLINE_DISMISSED",
+            "email",
+            resource_id=email_id,
+            user_pk=self.user_pk,
+            detail={"action": "cross_out_deadline"},
+        )
+        return record
 
 
 def _preview(text: str | None, *, limit: int = 240) -> str | None:

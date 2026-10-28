@@ -172,7 +172,41 @@ def init_db() -> None:
     else:
         Base.metadata.create_all(engine)
         _apply_additive_migrations(engine)
+    _sync_postgres_sequences(engine)
     _run_startup_backfills()
+
+
+def _sync_postgres_sequences(engine: Engine) -> None:
+    """Ensure PostgreSQL sequences for autoincrement primary keys match MAX(id).
+
+    When records are inserted with explicit IDs (e.g. SQLite migration or manual
+    restore), PostgreSQL does NOT advance the SERIAL / IDENTITY sequences,
+    causing subsequent INSERTs to fail with duplicate key UniqueViolation.
+    """
+    if not engine.url.get_backend_name().startswith("postgresql"):
+        return
+
+    from sqlalchemy import text
+
+    query = text("""
+        SELECT c.table_name, c.column_name, pg_get_serial_sequence('"' || c.table_name || '"', c.column_name) AS seq_name
+        FROM information_schema.columns c
+        WHERE c.table_schema = 'public'
+          AND pg_get_serial_sequence('"' || c.table_name || '"', c.column_name) IS NOT NULL
+    """)
+
+    try:
+        with engine.begin() as conn:
+            rows = conn.execute(query).fetchall()
+            for tbl, col, seq in rows:
+                if seq:
+                    conn.execute(
+                        text(f'SELECT setval(:seq, COALESCE((SELECT MAX("{col}") + 1 FROM "{tbl}"), 1), false)'),
+                        {"seq": seq},
+                    )
+            logger.info("Synchronized %d PostgreSQL sequence(s)", len(rows))
+    except Exception as exc:
+        logger.warning("Could not synchronize PostgreSQL sequences: %s", exc)
 
 
 def _verify_schema_is_migrated(engine) -> None:

@@ -204,6 +204,17 @@ class LocalFirstEmailRepository implements EmailRepository {
     return n;
   }
 
+  @override
+  @override
+  Future<Email> dismissDeadline(String emailId) =>
+      _writeThrough(() => _inner.dismissDeadline(emailId));
+
+  @override
+  Future<int> clearExpiredDeadlines({bool evenIfUnread = true}) async {
+    final n = await _inner.clearExpiredDeadlines(evenIfUnread: evenIfUnread);
+    return n;
+  }
+
   /// Logout must not leave one user's mail readable to the next person who
   /// opens the app on a shared device.
   @override

@@ -336,6 +336,25 @@ class InboxController extends ChangeNotifier {
       });
   }
 
+  /// Active emails whose deadline/timeline commitment is in the future (or later today).
+  List<Email> get upcomingDeadlineEmails {
+    final now = DateTime.now();
+    return _emails
+        .where((e) => e.analysis.deadline != null && !e.analysis.deadline!.isBefore(now))
+        .toList()
+      ..sort((a, b) => a.analysis.deadline!.compareTo(b.analysis.deadline!));
+  }
+
+  /// Active emails whose deadline/timeline commitment has passed (expired/overdue),
+  /// even if unread.
+  List<Email> get expiredDeadlineEmails {
+    final now = DateTime.now();
+    return _emails
+        .where((e) => e.analysis.deadline != null && e.analysis.deadline!.isBefore(now))
+        .toList()
+      ..sort((a, b) => b.analysis.deadline!.compareTo(a.analysis.deadline!));
+  }
+
   List<Email> get deadlineEmails {
     return _emails.where((e) => e.analysis.deadline != null).toList()
       ..sort((a, b) => a.analysis.deadline!.compareTo(b.analysis.deadline!));
@@ -786,6 +805,86 @@ class InboxController extends ChangeNotifier {
         _notify();
       }
       return 0;
+    }
+  }
+
+  /// "Clear Expired Deadlines" — resolve every active email whose deadline or
+  /// timeline commitment has passed, even if the email is unread.
+  /// Cancels their device-local alarms/notifications so they drop off the
+  /// active feed and history views without altering Gmail messages.
+  /// Returns the number of emails cleared.
+  Future<int> clearExpiredDeadlines({bool evenIfUnread = true}) async {
+    try {
+      final now = DateTime.now();
+      final expiredIds = _emails
+          .where((e) =>
+              e.analysis.deadline != null &&
+              e.analysis.deadline!.isBefore(now) &&
+              (evenIfUnread || !e.isUnread))
+          .map((e) => e.id)
+          .toList();
+
+      for (final id in expiredIds) {
+        unawaited(_schedule.cancelForEmail(id).catchError((Object e) {
+          debugPrint('[InboxController] cancelForEmail failed for $id: $e');
+          return 0;
+        }));
+      }
+
+      final n = await _repository.clearExpiredDeadlines(
+        evenIfUnread: evenIfUnread,
+      );
+      await loadData();
+      await loadResolvedEmails();
+      return n;
+    } on ApiException catch (e) {
+      if (!e.isAuthExpired) {
+        _errorMessage = 'Could not clear expired deadlines: ${e.message}';
+        _notify();
+      }
+      return 0;
+    }
+  }
+
+  /// "Cross out / Dismiss Deadline" — unassigns the deadline from an email
+  /// so it drops out of the Deadlines screen and cancels all armed deadline alarms,
+  /// while preserving the email itself.
+  Future<bool> dismissDeadline(String emailId) async {
+    final idx = _emails.indexWhere((e) => e.id == emailId);
+    Email? previous;
+    if (idx != -1) {
+      previous = _emails[idx];
+      _emails[idx] = previous.copyWith(
+        analysis: previous.analysis.copyWith(clearDeadline: true),
+      );
+      _publishWidgets();
+      _notify();
+    }
+
+    unawaited(_schedule.cancelForEmail(emailId).catchError((Object e) {
+      debugPrint('[InboxController] cancelForEmail failed for $emailId: $e');
+      return 0;
+    }));
+
+    try {
+      final updated = await _repository.dismissDeadline(emailId);
+      final currentIdx = _emails.indexWhere((e) => e.id == emailId);
+      if (currentIdx != -1) {
+        _emails[currentIdx] = updated;
+      }
+      _publishWidgets();
+      _notify();
+      return true;
+    } on ApiException catch (e) {
+      if (previous != null && idx != -1) {
+        _emails[idx] = previous;
+        _notify();
+      }
+      if (!e.isAuthExpired) {
+        _errorMessage = 'Could not dismiss deadline: ${e.message}';
+        _notify();
+      }
+      return false;
     }
   }
 

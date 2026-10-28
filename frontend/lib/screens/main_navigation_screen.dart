@@ -109,64 +109,170 @@ class _MainNavigationScreenState extends State<MainNavigationScreen>
           ),
         ];
 
-        return Scaffold(
-          body: IndexedStack(
-            index: _currentIndex,
-            children: screens,
-          ),
-          bottomNavigationBar: Container(
-            decoration: const BoxDecoration(
-              border: Border(top: BorderSide(color: AppColors.border, width: 1)),
-            ),
-            child: BottomNavigationBar(
-              currentIndex: _currentIndex,
-              onTap: _onTabSelected,
-              items: [
-                const BottomNavigationBarItem(
-                  icon: Icon(Icons.home_outlined),
-                  activeIcon: Icon(Icons.home),
-                  label: 'Home',
-                ),
-                BottomNavigationBarItem(
-                  icon: Badge(
-                    isLabelVisible: pendingAttentionCount > 0,
-                    label: Text('$pendingAttentionCount'),
-                    backgroundColor: AppColors.critical,
-                    child: const Icon(Icons.task_alt_outlined),
+        return LayoutBuilder(
+          builder: (context, constraints) {
+            final isTablet = constraints.maxWidth >= 600;
+
+            if (isTablet) {
+              return Scaffold(
+                body: SafeArea(
+                  child: Row(
+                    children: [
+                      NavigationRail(
+                        selectedIndex: _currentIndex,
+                        onDestinationSelected: _onTabSelected,
+                        backgroundColor: AppColors.surface,
+                        labelType: NavigationRailLabelType.all,
+                        selectedIconTheme: const IconThemeData(color: AppColors.warmBeige),
+                        unselectedIconTheme: const IconThemeData(color: AppColors.textSecondary),
+                        selectedLabelTextStyle: AppTheme.label(
+                          fontSize: 11,
+                          fontWeight: FontWeight.bold,
+                          color: AppColors.warmBeige,
+                        ),
+                        unselectedLabelTextStyle: AppTheme.label(
+                          fontSize: 11,
+                          color: AppColors.textSecondary,
+                        ),
+                        destinations: [
+                          const NavigationRailDestination(
+                            icon: Icon(Icons.home_outlined),
+                            selectedIcon: Icon(Icons.home),
+                            label: Text('Home'),
+                          ),
+                          NavigationRailDestination(
+                            icon: Badge(
+                              isLabelVisible: pendingAttentionCount > 0,
+                              label: Text('$pendingAttentionCount'),
+                              backgroundColor: AppColors.critical,
+                              child: const Icon(Icons.task_alt_outlined),
+                            ),
+                            selectedIcon: Badge(
+                              isLabelVisible: pendingAttentionCount > 0,
+                              label: Text('$pendingAttentionCount'),
+                              backgroundColor: AppColors.critical,
+                              child: const Icon(Icons.task_alt),
+                            ),
+                            label: const Text('Attention'),
+                          ),
+                          const NavigationRailDestination(
+                            icon: Icon(Icons.event_outlined),
+                            selectedIcon: Icon(Icons.event),
+                            label: Text('Deadlines'),
+                          ),
+                          NavigationRailDestination(
+                            icon: Badge(
+                              isLabelVisible: pendingRemindersCount > 0,
+                              label: Text('$pendingRemindersCount'),
+                              backgroundColor: AppColors.warmBeige,
+                              textColor: AppColors.textDark,
+                              child: const Icon(Icons.notifications_none_outlined),
+                            ),
+                            selectedIcon: Badge(
+                              isLabelVisible: pendingRemindersCount > 0,
+                              label: Text('$pendingRemindersCount'),
+                              backgroundColor: AppColors.warmBeige,
+                              textColor: AppColors.textDark,
+                              child: const Icon(Icons.notifications),
+                            ),
+                            label: const Text('Reminders'),
+                          ),
+                        ],
+                      ),
+                      const VerticalDivider(width: 1, thickness: 1, color: AppColors.border),
+                      Expanded(
+                        child: IndexedStack(
+                          index: _currentIndex,
+                          children: screens,
+                        ),
+                      ),
+                    ],
                   ),
-                  activeIcon: Badge(
-                    isLabelVisible: pendingAttentionCount > 0,
-                    label: Text('$pendingAttentionCount'),
-                    backgroundColor: AppColors.critical,
-                    child: const Icon(Icons.task_alt),
-                  ),
-                  label: 'Attention',
                 ),
-                const BottomNavigationBarItem(
-                  icon: Icon(Icons.event_outlined),
-                  activeIcon: Icon(Icons.event),
-                  label: 'Deadlines',
-                ),
-                BottomNavigationBarItem(
-                  icon: Badge(
-                    isLabelVisible: pendingRemindersCount > 0,
-                    label: Text('$pendingRemindersCount'),
-                    backgroundColor: AppColors.warmBeige,
-                    textColor: AppColors.textDark,
-                    child: const Icon(Icons.notifications_none_outlined),
+              );
+            }
+
+            return Scaffold(
+              body: IndexedStack(
+                index: _currentIndex,
+                children: screens,
+              ),
+              bottomNavigationBar: SafeArea(
+                top: false,
+                child: Container(
+                  decoration: BoxDecoration(
+                    color: const Color(0xF50D1622),
+                    border: const Border(top: BorderSide(color: AppColors.borderLight, width: 1)),
+                    boxShadow: [
+                      BoxShadow(
+                        color: Colors.black.withValues(alpha: 0.35),
+                        blurRadius: 16,
+                        offset: const Offset(0, -4),
+                      ),
+                    ],
                   ),
-                  activeIcon: Badge(
-                    isLabelVisible: pendingRemindersCount > 0,
-                    label: Text('$pendingRemindersCount'),
-                    backgroundColor: AppColors.warmBeige,
-                    textColor: AppColors.textDark,
-                    child: const Icon(Icons.notifications),
+                  child: BottomNavigationBar(
+                    currentIndex: _currentIndex,
+                    onTap: _onTabSelected,
+                    selectedLabelStyle: AppTheme.label(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.warmBeige,
+                    ),
+                    unselectedLabelStyle: AppTheme.label(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w500,
+                      color: AppColors.textMuted,
+                    ),
+                    items: [
+                      const BottomNavigationBarItem(
+                        icon: Icon(Icons.home_outlined),
+                        activeIcon: Icon(Icons.home),
+                        label: 'Home',
+                      ),
+                      BottomNavigationBarItem(
+                        icon: Badge(
+                          isLabelVisible: pendingAttentionCount > 0,
+                          label: Text('$pendingAttentionCount'),
+                          backgroundColor: AppColors.critical,
+                          child: const Icon(Icons.task_alt_outlined),
+                        ),
+                        activeIcon: Badge(
+                          isLabelVisible: pendingAttentionCount > 0,
+                          label: Text('$pendingAttentionCount'),
+                          backgroundColor: AppColors.critical,
+                          child: const Icon(Icons.task_alt),
+                        ),
+                        label: 'Attention',
+                      ),
+                      const BottomNavigationBarItem(
+                        icon: Icon(Icons.event_outlined),
+                        activeIcon: Icon(Icons.event),
+                        label: 'Deadlines',
+                      ),
+                      BottomNavigationBarItem(
+                        icon: Badge(
+                          isLabelVisible: pendingRemindersCount > 0,
+                          label: Text('$pendingRemindersCount'),
+                          backgroundColor: AppColors.warmBeige,
+                          textColor: AppColors.textDark,
+                          child: const Icon(Icons.notifications_none_outlined),
+                        ),
+                        activeIcon: Badge(
+                          isLabelVisible: pendingRemindersCount > 0,
+                          label: Text('$pendingRemindersCount'),
+                          backgroundColor: AppColors.warmBeige,
+                          textColor: AppColors.textDark,
+                          child: const Icon(Icons.notifications),
+                        ),
+                        label: 'Reminders',
+                      ),
+                    ],
                   ),
-                  label: 'Reminders',
                 ),
-              ],
-            ),
-          ),
+              ),
+            );
+          },
         );
       },
     );

@@ -4,6 +4,8 @@ import '../models/agent_analysis.dart';
 import '../models/email.dart';
 import '../theme/app_theme.dart';
 import '../theme/responsive.dart';
+import 'bouncy_tap.dart';
+import 'glass_container.dart';
 import 'priority_badge.dart';
 
 class EmailListCard extends StatelessWidget {
@@ -21,35 +23,34 @@ class EmailListCard extends StatelessWidget {
     final isLowPriority = email.analysis.priority == PriorityLevel.low;
     final isCritical = email.analysis.priority == PriorityLevel.critical;
 
-    return Container(
-      margin: const EdgeInsets.only(bottom: 8),
-      decoration: BoxDecoration(
-        color: isLowPriority
-            ? AppColors.surface.withValues(alpha: 0.4)
-            : isCritical
-                ? const Color(0xFF1E384D)
-                : AppColors.surfaceCard,
+    return BouncyTap(
+      onTap: onTap,
+      scaleLowerBound: 0.985,
+      child: GlassContainer(
+        margin: const EdgeInsets.only(bottom: 8),
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(
-          color: isCritical
-              ? AppColors.critical.withValues(alpha: 0.5)
-              : isLowPriority
-                  ? AppColors.borderLight
-                  : AppColors.border,
-          width: 1,
+        borderWidth: 1,
+        borderColor: isCritical
+            ? AppColors.critical.withValues(alpha: 0.5)
+            : isLowPriority
+                ? AppColors.borderLight
+                : AppColors.border,
+        gradient: isCritical
+            ? AppGradients.criticalCard
+            : isLowPriority
+                ? null
+                : AppGradients.card,
+        backgroundColor: isLowPriority ? AppColors.surface.withValues(alpha: 0.4) : null,
+        enableGlow: isCritical,
+        glowColor: AppColors.critical,
+        glowBlur: 14,
+        padding: EdgeInsets.symmetric(
+          horizontal: 14,
+          vertical: isLowPriority ? 10 : 12,
         ),
-      ),
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(14),
-        child: Padding(
-          padding: EdgeInsets.symmetric(
-            horizontal: 14,
-            vertical: isLowPriority ? 10 : 12,
-          ),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
               // Sender Avatar / Initials
               Container(
                 width: isLowPriority ? 28 : 34,
@@ -190,8 +191,7 @@ class EmailListCard extends StatelessWidget {
             ],
           ),
         ),
-      ),
-    );
+      );
   }
 
   String _getInitials(String name) {

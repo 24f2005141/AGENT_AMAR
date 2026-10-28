@@ -209,3 +209,24 @@ def test_all_prior_endpoints_still_work(gmail_client):
         assert gmail_client.get(p).status_code == 200
     assert client.get("/health").status_code == 200
     assert "/api/v1/emails" in client.get("/").json()["endpoints"]
+
+
+def test_dismiss_deadlines(seeded):
+    intern_id = seeded["intern"]
+    # Check that intern has a deadline initially
+    detail = client.get(f"/api/v1/emails/{intern_id}").json()
+    assert detail["next_deadline_at"] is not None
+
+    # Dismiss/cross out the deadline
+    r = client.patch(f"/api/v1/emails/{intern_id}/deadlines/dismiss")
+    assert r.status_code == 200
+    updated = r.json()
+    assert updated["next_deadline_at"] is None
+
+    # Also verify delete endpoint works idempotently
+    r2 = client.delete(f"/api/v1/emails/{intern_id}/deadlines")
+    assert r2.status_code == 200
+    assert r2.json()["next_deadline_at"] is None
+
+    # Verify not found for nonexistent email
+    assert client.patch("/api/v1/emails/nonexistent/deadlines/dismiss").status_code == 404

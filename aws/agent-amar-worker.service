@@ -1,0 +1,24 @@
+[Unit]
+Description=AGENT AMAR Background Worker (Gmail Monitoring & Deadline Scheduler)
+After=network.target postgresql.service agent-amar-api.service
+Wants=postgresql.service
+
+[Service]
+Type=simple
+User=ubuntu
+Group=ubuntu
+WorkingDirectory=/opt/agent_amar/backend
+Environment="PATH=/opt/agent_amar/venv/bin:/usr/local/bin:/usr/bin:/bin"
+EnvironmentFile=/opt/agent_amar/backend/.env
+Environment="SCHEDULER_ENABLED=true"
+
+# Exactly one worker process to prevent duplicate Gmail syncs and duplicate push notifications
+ExecStart=/opt/agent_amar/venv/bin/python -m worker
+
+Restart=always
+RestartSec=10
+StandardOutput=append:/var/log/agent-amar/worker.log
+StandardError=append:/var/log/agent-amar/worker.log
+
+[Install]
+WantedBy=multi-user.target

@@ -28,7 +28,7 @@ import time
 from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, Query
-from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.orm import Session
 
@@ -101,16 +101,16 @@ def google_login(auth: GmailAuthService = Depends(get_auth_service)) -> Redirect
 # -- callback --------------------------------------------------------
 
 _CALLBACK_HTML = """<!doctype html><html><head><meta charset="utf-8">
-<title>AGENT AMAR</title><style>body{{font-family:system-ui;background:#142838;
+<title>Sorted</title><style>body{{font-family:system-ui;background:#142838;
 color:#e8eef2;display:flex;min-height:100vh;align-items:center;justify-content:center;
 margin:0}}div{{text-align:center;max-width:22rem;padding:2rem}}h1{{font-size:1.2rem}}
 </style></head><body><div><h1>{heading}</h1><p>{body}</p></div></body></html>"""
 
 
 def _app_redirect(settings: Settings, *, code: str | None = None,
-                  state: str | None = None, error: str | None = None) -> RedirectResponse:
-    """302 the browser back to the Flutter app's deep link. Carries only the
-    one-time handoff ``code`` (+ ``state``) or an ``error`` marker — never a
+                  state: str | None = None, error: str | None = None) -> Response:
+    """302 the browser back to the Flutter app's deep link with an HTML fallback page.
+    Carries only the one-time handoff ``code`` (+ ``state``) or an ``error`` marker — never a
     session or Gmail token."""
     params = []
     if code:
@@ -121,7 +121,37 @@ def _app_redirect(settings: Settings, *, code: str | None = None,
         params.append(f"error={quote(error, safe='')}")
     sep = "&" if "?" in settings.app_auth_callback_url else "?"
     url = settings.app_auth_callback_url + (sep + "&".join(params) if params else "")
-    return RedirectResponse(url, status_code=302)
+
+    html = f"""<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="refresh" content="0;url={url}">
+  <title>Sorted — Redirecting</title>
+  <style>
+    body {{ font-family: system-ui, -apple-system, sans-serif; background: #0f172a; color: #f8fafc; display: flex; min-height: 100vh; align-items: center; justify-content: center; margin: 0; padding: 1.5rem; text-align: center; }}
+    .card {{ background: #1e293b; border-radius: 1rem; padding: 2rem; max-width: 24rem; box-shadow: 0 10px 25px rgba(0,0,0,0.5); border: 1px solid #334155; }}
+    h1 {{ font-size: 1.25rem; font-weight: 600; margin-bottom: 0.75rem; color: #38bdf8; }}
+    p {{ font-size: 0.95rem; color: #94a3b8; line-height: 1.5; margin-bottom: 1.5rem; }}
+    a.btn {{ display: inline-block; background: #38bdf8; color: #0f172a; font-weight: 600; padding: 0.75rem 1.5rem; border-radius: 0.5rem; text-decoration: none; font-size: 0.95rem; }}
+    a.btn:hover {{ background: #7dd3fc; }}
+  </style>
+  <script>
+    window.location.replace("{url}");
+  </script>
+</head>
+<body>
+  <div class="card">
+    <h1>Sorted</h1>
+    <p>Returning you to the app...</p>
+    <a href="{url}" class="btn">Open Sorted</a>
+  </div>
+</body>
+</html>"""
+    response = Response(content=html, status_code=302, media_type="text/html")
+    response.headers["location"] = url
+    return response
 
 
 @router.get("/api/v1/auth/google/callback")
@@ -154,7 +184,7 @@ def google_callback(
         return HTMLResponse(
             _CALLBACK_HTML.format(
                 heading="Sign-in link expired",
-                body="Please return to AGENT AMAR and start sign-in again.",
+                body="Please return to Sorted and start sign-in again.",
             ),
             status_code=400,
         )
@@ -170,56 +200,69 @@ def google_callback(
         return HTMLResponse(
             _CALLBACK_HTML.format(
                 heading="Sign-in failed",
-                body="Please return to AGENT AMAR and try connecting again.",
+                body="Please return to Sorted and try connecting again.",
             ),
             status_code=400,
         )
 
-    sessions = AuthSessionService(db)
-    user = sessions.upsert_user(exchange.identity)
-    db.flush()
-    # associate THIS Google account's credentials with THIS user only (multi-user
-    # safe: keyed by the resolved app user id, never overwriting another user).
-    auth.persist_credentials(
-        exchange.credentials,
-        account_id=str(user.id),
-        account_email=exchange.account_email,
-    )
-
-    # Phase 12: (re)anchor the per-user monitoring baseline to *now* so neither
-    # the historical inbox nor mail that arrived while disconnected is ingested.
-    # ``force=True`` — connecting/reconnecting always means "watch from here on".
     try:
-        creds = auth.get_credentials(account_id=str(user.id))
-        if creds is not None:
-            GmailSyncService(db, user_pk=user.id).ensure_baseline(
-                GmailService(credentials=creds),
-                account_email=exchange.account_email,
-                force=True,
-            )
-    except Exception:  # noqa: BLE001
-        logger.warning("gmail baseline after connect failed; will baseline lazily")
-
-    if mode == "app":
-        handoff = AuthHandoffService(db).create(user.id, oauth_state=state)
-        db.commit()
-        _PENDING.pop(state, None)  # the flow is done; no polling fallback needed
-        return _app_redirect(settings, code=handoff, state=state)
-
-    # manual-browser path: mint the session now, park it for /session.
-    raw_token, _ = sessions.create_session(user)
-    db.commit()
-    _PENDING[state] = {
-        "ts": time.time(),
-        "mode": "web",
-        "result": {"session_token": raw_token, "user": _user_public(user)},
-    }
-    return HTMLResponse(
-        _CALLBACK_HTML.format(
-            heading="You're signed in",
-            body="You can close this tab and return to AGENT AMAR.",
+        sessions = AuthSessionService(db)
+        user = sessions.upsert_user(exchange.identity)
+        db.flush()
+        # associate THIS Google account's credentials with THIS user only (multi-user
+        # safe: keyed by the resolved app user id, never overwriting another user).
+        auth.persist_credentials(
+            exchange.credentials,
+            account_id=str(user.id),
+            account_email=exchange.account_email,
         )
-    )
+
+        # Phase 12: (re)anchor the per-user monitoring baseline to *now* so neither
+        # the historical inbox nor mail that arrived while disconnected is ingested.
+        # ``force=True`` — connecting/reconnecting always means "watch from here on".
+        try:
+            creds = auth.get_credentials(account_id=str(user.id))
+            if creds is not None:
+                GmailSyncService(db, user_pk=user.id).ensure_baseline(
+                    GmailService(credentials=creds),
+                    account_email=exchange.account_email,
+                    force=True,
+                )
+        except Exception:  # noqa: BLE001
+            logger.warning("gmail baseline after connect failed; will baseline lazily")
+
+        if mode == "app":
+            handoff = AuthHandoffService(db).create(user.id, oauth_state=state)
+            db.commit()
+            _PENDING.pop(state, None)  # the flow is done; no polling fallback needed
+            return _app_redirect(settings, code=handoff, state=state)
+
+        # manual-browser path: mint the session now, park it for /session.
+        raw_token, _ = sessions.create_session(user)
+        db.commit()
+        _PENDING[state] = {
+            "ts": time.time(),
+            "mode": "web",
+            "result": {"session_token": raw_token, "user": _user_public(user)},
+        }
+        return HTMLResponse(
+            _CALLBACK_HTML.format(
+                heading="You're signed in",
+                body="You can close this tab and return to Sorted.",
+            )
+        )
+    except Exception as exc:  # noqa: BLE001
+        db.rollback()
+        logger.exception("google callback user/session persistence failed: %s", exc)
+        if mode == "app":
+            return _app_redirect(settings, error="signin_failed")
+        return HTMLResponse(
+            _CALLBACK_HTML.format(
+                heading="Sign-in failed",
+                body="An error occurred while saving your session. Please try again.",
+            ),
+            status_code=500,
+        )
 
 
 class SessionExchangeIn(BaseModel):
@@ -230,16 +273,67 @@ class SessionExchangeIn(BaseModel):
 
 @router.post("/api/v1/auth/session/exchange")
 def session_exchange(
-    body: SessionExchangeIn, db: Session = Depends(get_db)
+    body: SessionExchangeIn,
+    db: Session = Depends(get_db),
+    auth: GmailAuthService = Depends(get_auth_service),
 ) -> JSONResponse:
-    """Swap a one-time browser→app handoff code for the application session
-    token (deep-link flow). Validates + atomically consumes the code, then mints
-    the session via the normal :class:`AuthSessionService` (opaque bearer,
-    hashed in ``app_sessions``). Replay / expired / unknown / wrong-state → 400.
+    """Swap a one-time browser→app handoff code (or direct Google authorization
+    code from a Firebase relay) for the application session token (deep-link flow).
+    Validates + atomically consumes the code, then mints the session via the
+    normal :class:`AuthSessionService` (opaque bearer, hashed in ``app_sessions``).
+    Replay / expired / unknown / wrong-state → 400.
     """
+    _prune_pending()
+
+    # 1. Check if it's an internal handoff code minted by the backend's own callback
     handoffs = AuthHandoffService(db)
     user_pk = handoffs.redeem(body.code, oauth_state=body.state)
+
     if user_pk is None:
+        # 2. Check if this is a direct Google OAuth code relayed via Firebase Hosting
+        # with an active pending OAuth state issued by /start.
+        entry = _PENDING.get(body.state) if body.state else None
+        if entry is not None:
+            try:
+                exchange = auth.exchange_code(code=body.code, state=body.state)
+                if exchange.identity is None:
+                    raise ValueError("no id_token in Google exchange")
+                sessions = AuthSessionService(db)
+                user = sessions.upsert_user(exchange.identity)
+                db.flush()
+                auth.persist_credentials(
+                    exchange.credentials,
+                    account_id=str(user.id),
+                    account_email=exchange.account_email,
+                )
+                try:
+                    creds = auth.get_credentials(account_id=str(user.id))
+                    if creds is not None:
+                        GmailSyncService(db, user_pk=user.id).ensure_baseline(
+                            GmailService(credentials=creds),
+                            account_email=exchange.account_email,
+                            force=True,
+                        )
+                except Exception:  # noqa: BLE001
+                    logger.warning("gmail baseline after connect failed; will baseline lazily")
+
+                raw_token, _ = sessions.create_session(user)
+                db.commit()
+                _PENDING.pop(body.state, None)  # atomically consume the pending flow
+                return JSONResponse(
+                    {"status": "ready", "session_token": raw_token, "user": _user_public(user)}
+                )
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("direct google code exchange failed: %s", type(exc).__name__)
+                db.commit()
+                return JSONResponse(
+                    {
+                        "error": "invalid_handoff",
+                        "detail": "This sign-in code could not be verified with Google.",
+                    },
+                    status_code=400,
+                )
+
         db.commit()  # persist the _prune() housekeeping
         return JSONResponse(
             {
@@ -248,6 +342,7 @@ def session_exchange(
             },
             status_code=400,
         )
+
     sessions = AuthSessionService(db)
     user = sessions.get_user(user_pk)
     if user is None:

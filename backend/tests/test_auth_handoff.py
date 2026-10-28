@@ -244,3 +244,37 @@ def test_service_redeem_is_atomic_single_use(db):
     db.commit()
     assert svc.redeem(code, oauth_state="st") is None  # consumed
     assert svc.redeem("garbage") is None
+
+
+# --- Firebase relay direct code exchange ------------------------
+
+def test_direct_google_code_exchange_via_firebase_relay(google_flow):
+    """When Google redirects to Firebase Hosting and the bounce delivers
+    Google's authorization code directly to the app, the exchange swaps it
+    using the pending OAuth state."""
+    fid = _start()
+
+    # Pass the Google authorization code directly with the valid state
+    ex = client.post("/api/v1/auth/session/exchange",
+                     json={"code": "4/0A_google_auth_code", "state": fid})
+    assert ex.status_code == 200
+    body = ex.json()
+    assert body["status"] == "ready"
+    assert body["user"]["google_email"] == "pat@gmail.com"
+
+    # Pending state was consumed; replaying fails
+    replay = client.post("/api/v1/auth/session/exchange",
+                         json={"code": "4/0A_google_auth_code", "state": fid})
+    assert replay.status_code == 400
+    assert replay.json()["error"] == "invalid_handoff"
+
+
+def test_firebase_auth_domain_resolves_callback_uri():
+    s = Settings(firebase_auth_domain="my-agent.web.app")
+    assert s.google_redirect_uri_resolved == "https://my-agent.web.app/auth/callback"
+
+    s2 = Settings(firebase_auth_domain="https://custom.firebaseapp.com/")
+    assert s2.google_redirect_uri_resolved == "https://custom.firebaseapp.com/auth/callback"
+
+    s3 = Settings(firebase_project_id="auto-proj")
+    assert s3.google_redirect_uri_resolved == "https://auto-proj.web.app/auth/callback"

@@ -3,6 +3,7 @@ import '../dto/email_state_dto.dart';
 import '../models/agent_trace.dart';
 import '../state/inbox_controller.dart';
 import '../theme/app_theme.dart';
+import '../theme/responsive.dart';
 import '../widgets/agent_timeline.dart';
 
 class AgentActivityScreen extends StatefulWidget {
@@ -90,68 +91,78 @@ class _AgentActivityScreenState extends State<AgentActivityScreen> {
           ],
         ),
       ),
-      body: _isLoading
-          ? const Center(
-              child: CircularProgressIndicator(color: AppColors.warmBeige),
-            )
-          : ListView(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-              children: [
-                // Banner introducing autonomous pipeline
-                Container(
-                  padding: const EdgeInsets.all(16),
-                  decoration: BoxDecoration(
-                    color: AppColors.secondarySurface.withValues(alpha: 0.5),
-                    borderRadius: BorderRadius.circular(16),
-                    border: Border.all(color: AppColors.border),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
+      body: SafeArea(
+        top: false,
+        child: _isLoading
+            ? const Center(
+                child: CircularProgressIndicator(color: AppColors.warmBeige),
+              )
+            : ReadableWidth(
+                maxWidth: 720,
+                child: ListView(
+                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                  children: [
+                    // Banner introducing autonomous pipeline
+                    Container(
+                      padding: const EdgeInsets.all(16),
+                      decoration: BoxDecoration(
+                        color: AppColors.secondarySurface.withValues(alpha: 0.5),
+                        borderRadius: BorderRadius.circular(16),
+                        border: Border.all(color: AppColors.border),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          const Icon(Icons.hub_outlined, color: AppColors.warmBeige, size: 20),
-                          const SizedBox(width: 8),
+                          Row(
+                            children: [
+                              const Icon(Icons.hub_outlined, color: AppColors.warmBeige, size: 20),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  'AUTONOMOUS AGENT PIPELINE',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: AppTheme.mono(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.bold,
+                                    color: AppColors.warmBeige,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 8),
                           Text(
-                            'AUTONOMOUS AGENT PIPELINE',
-                            style: AppTheme.mono(
-                              fontSize: 11,
-                              fontWeight: FontWeight.bold,
-                              color: AppColors.warmBeige,
-                            ),
+                            'Trace for: ${widget.emailSubject}',
+                            style: AppTheme.heading(fontSize: 14),
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            'Specialized AI agents collaboratively ingest, classify, parse deadlines, evaluate priority, and schedule proactive user reminders.',
+                            style: AppTheme.body(fontSize: 12, color: AppColors.textSecondary),
                           ),
                         ],
                       ),
-                      const SizedBox(height: 8),
-                      Text(
-                        'Trace for: ${widget.emailSubject}',
-                        style: AppTheme.heading(fontSize: 14),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        'Specialized AI agents collaboratively ingest, classify, parse deadlines, evaluate priority, and schedule proactive user reminders.',
-                        style: AppTheme.body(fontSize: 12, color: AppColors.textSecondary),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 20),
+                    ),
+                    const SizedBox(height: 20),
 
-                Text(
-                  'EXECUTION TIMELINE',
-                  style: AppTheme.label(
-                    fontSize: 11,
-                    fontWeight: FontWeight.bold,
-                    color: AppColors.textSecondary,
-                    letterSpacing: 1.0,
-                  ),
-                ),
-                const SizedBox(height: 12),
+                    Text(
+                      'EXECUTION TIMELINE',
+                      style: AppTheme.label(
+                        fontSize: 11,
+                        fontWeight: FontWeight.bold,
+                        color: AppColors.textSecondary,
+                        letterSpacing: 1.0,
+                      ),
+                    ),
+                    const SizedBox(height: 12),
 
-                // The Multi-Agent Visual Timeline
-                AgentTimeline(traces: _currentTraces),
-              ],
-            ),
+                    // The Multi-Agent Visual Timeline
+                    AgentTimeline(traces: _currentTraces),
+                  ],
+                ),
+              ),
+      ),
     );
   }
 }

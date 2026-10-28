@@ -81,7 +81,8 @@ void main() {
       expect(notifier.scheduled, [r.id]);
       expect(notifier.scheduledAt.single, when);
       expect(notifier.scheduledBodies.single, 'Reply to John');
-      expect(notifier.scheduledAlarmFlags.single, isFalse);
+      expect(notifier.scheduledAlarmFlags.single, isTrue);
+      expect(r.isAlarm, isTrue);
     });
 
     test('emailId is optional at the data-model level', () async {
@@ -97,6 +98,15 @@ void main() {
       final r2 = await service.createReminder(label: 'two', scheduledAt: DateTime.now().add(const Duration(minutes: 6)));
       expect(r1.id, isNot(r2.id));
       expect(notifier.scheduled, [r1.id, r2.id]);
+    });
+
+    test('find returns the scheduled event by id or null if unknown', () async {
+      final r = await service.createReminder(
+        label: 'Find me',
+        scheduledAt: DateTime.now().add(const Duration(minutes: 15)),
+      );
+      expect(service.find(r.id)?.id, r.id);
+      expect(service.find(999999), isNull);
     });
 
     test('cancel cancels the OS notification and marks it cancelled', () async {
@@ -137,6 +147,31 @@ void main() {
       expect(service.all, hasLength(1));
       expect(notifier.scheduled, [r.id, r.id]);
       expect(notifier.scheduledAt.last, newTime);
+    });
+
+    test('foreground ticker fires alarm and marks event as fired', () async {
+      final tickerService = LocalScheduleService.forTest(
+        store: InMemoryScheduleStore(),
+        notifier: notifier,
+      );
+      tickerService.startForegroundTicker();
+      addTearDown(tickerService.dispose);
+
+      ScheduledEvent? firedEvent;
+      tickerService.onAlarmFired.listen((event) {
+        firedEvent = event;
+      });
+
+      await tickerService.createReminder(
+        label: 'Immediate Alarm',
+        scheduledAt: DateTime.now().subtract(const Duration(seconds: 1)),
+      );
+
+      await Future.delayed(const Duration(milliseconds: 150));
+
+      expect(firedEvent, isNotNull);
+      expect(firedEvent!.body, 'Immediate Alarm');
+      expect(tickerService.all.single.status, ScheduledEventStatus.fired);
     });
   });
 

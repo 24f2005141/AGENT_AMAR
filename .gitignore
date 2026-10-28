@@ -13,7 +13,10 @@ secrets/
 client_secret*.json
 *credentials*.json
 service-account*.json
+*.pem
+*.key
 # Firebase (Phase 16) — never commit
+.firebase/
 google-services.json
 GoogleService-Info.plist
 firebase-adminsdk*.json

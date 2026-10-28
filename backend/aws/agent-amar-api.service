@@ -1,0 +1,30 @@
+[Unit]
+Description=AGENT AMAR FastAPI Application Server
+After=network.target postgresql.service
+Wants=postgresql.service
+
+[Service]
+Type=simple
+User=ubuntu
+Group=ubuntu
+WorkingDirectory=/opt/agent_amar/backend
+Environment="PATH=/opt/agent_amar/venv/bin:/usr/local/bin:/usr/bin:/bin"
+EnvironmentFile=/opt/agent_amar/backend/.env
+Environment="SCHEDULER_ENABLED=false"
+
+# Production Gunicorn supervising Uvicorn workers
+ExecStart=/opt/agent_amar/venv/bin/gunicorn app.main:app \
+    --worker-class uvicorn.workers.UvicornWorker \
+    --workers 1 \
+    --bind 127.0.0.1:8000 \
+    --timeout 120 \
+    --graceful-timeout 30 \
+    --access-logfile /var/log/agent-amar/api-access.log \
+    --error-logfile /var/log/agent-amar/api-error.log
+
+Restart=always
+RestartSec=5
+LimitNOFILE=65536
+
+[Install]
+WantedBy=multi-user.target

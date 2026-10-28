@@ -74,6 +74,7 @@ class ScheduledEvent {
   final DateTime scheduledAt;
 
   final ScheduledEventStatus status;
+  final bool? _isAlarmOverride;
   final DateTime createdAt;
   final DateTime updatedAt;
 
@@ -86,14 +87,19 @@ class ScheduledEvent {
     required this.body,
     required this.scheduledAt,
     this.status = ScheduledEventStatus.pending,
+    bool? isAlarm,
     required this.createdAt,
     required this.updatedAt,
-  });
+  }) : _isAlarmOverride = isAlarm;
 
   bool get isPending => status == ScheduledEventStatus.pending;
 
-  /// Deadline-at-time events are the only ones that ring as a full alarm.
-  bool get isAlarm => type == ScheduledEventType.deadlineDue;
+  /// User reminders and deadline-at-time events ring as full alarms.
+  /// Advance warnings (24h/1h) remain high-priority notifications.
+  bool get isAlarm =>
+      _isAlarmOverride ??
+      (type == ScheduledEventType.deadlineDue ||
+          type == ScheduledEventType.userReminder);
 
   ScheduledEvent copyWith({
     String? emailId,
@@ -101,6 +107,7 @@ class ScheduledEvent {
     String? body,
     DateTime? scheduledAt,
     ScheduledEventStatus? status,
+    bool? isAlarm,
     DateTime? updatedAt,
   }) {
     return ScheduledEvent(
@@ -112,6 +119,7 @@ class ScheduledEvent {
       body: body ?? this.body,
       scheduledAt: scheduledAt ?? this.scheduledAt,
       status: status ?? this.status,
+      isAlarm: isAlarm ?? _isAlarmOverride,
       createdAt: createdAt,
       updatedAt: updatedAt ?? DateTime.now().toUtc(),
     );
@@ -130,6 +138,7 @@ class ScheduledEvent {
       body: json['body'] as String? ?? '',
       scheduledAt: DateTime.parse(json['scheduled_at'] as String).toUtc(),
       status: ScheduledEventStatus.fromName(json['status'] as String?),
+      isAlarm: json['is_alarm'] as bool?,
       createdAt: created,
       updatedAt: json['updated_at'] != null
           ? DateTime.parse(json['updated_at'] as String).toUtc()
@@ -146,6 +155,7 @@ class ScheduledEvent {
         'body': body,
         'scheduled_at': scheduledAt.toUtc().toIso8601String(),
         'status': status.name,
+        'is_alarm': isAlarm,
         'created_at': createdAt.toUtc().toIso8601String(),
         'updated_at': updatedAt.toUtc().toIso8601String(),
       };

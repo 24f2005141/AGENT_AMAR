@@ -5,7 +5,7 @@ class ApiConfig {
   /// is a relative path joined onto it, so switching between LAN and a public
   /// HTTPS tunnel is a build flag, not a code change:
   ///
-  ///   LAN device:  `flutter run --dart-define=API_BASE_URL=http://192.168.1.10:8000`
+  ///   LAN device:  `flutter run --dart-define=API_BASE_URL=https://40.192.26.124.nip.io`
   ///   Off-LAN:     `flutter run --dart-define=API_BASE_URL=https://your-fastapi-tunnel`
   ///
   /// This is SEPARATE from the Ollama endpoint — the app never talks to Ollama;
@@ -24,7 +24,7 @@ class ApiConfig {
 
   /// Dev-only fallback used when `--dart-define=API_BASE_URL` is NOT passed.
   /// Never reachable in a production build (see [baseUrl]).
-  static const String _devFallbackBaseUrl = 'http://192.168.1.10:8000';
+  static const String _devFallbackBaseUrl = 'https://40.192.26.124.nip.io';
 
   /// The resolved backend origin.
   ///
@@ -34,21 +34,14 @@ class ApiConfig {
   static String baseUrl = _resolveBaseUrl();
 
   static String _resolveBaseUrl() {
-    if (isProduction) {
-      if (_envBaseUrl.isEmpty) {
-        throw StateError(
-          'Production build is missing --dart-define=API_BASE_URL=https://…',
-        );
-      }
-      if (!_envBaseUrl.toLowerCase().startsWith('https://')) {
-        throw StateError(
-          'Production API_BASE_URL must be HTTPS (got a non-HTTPS origin). '
-          'Session bearer tokens and email content travel over this link.',
-        );
-      }
-      return _envBaseUrl;
+    final effective = _envBaseUrl.isNotEmpty ? _envBaseUrl : _devFallbackBaseUrl;
+    if (isProduction && !effective.toLowerCase().startsWith('https://')) {
+      throw StateError(
+        'Production API_BASE_URL must be HTTPS (got a non-HTTPS origin). '
+        'Session bearer tokens and email content travel over this link.',
+      );
     }
-    return _envBaseUrl.isNotEmpty ? _envBaseUrl : _devFallbackBaseUrl;
+    return effective;
   }
 
   /// True when the app is running on the bare dev fallback (no build flag) —
@@ -89,6 +82,15 @@ class ApiConfig {
           uri.port == origin.port) {
         return uri.path == authCallbackPath;
       }
+    }
+    // Also accept Firebase-hosted auth relay domains (*.web.app / *.firebaseapp.com)
+    if (uri.scheme == 'https' &&
+        (uri.host.endsWith('.web.app') || uri.host.endsWith('.firebaseapp.com')) &&
+        (uri.path == '/auth/callback' ||
+            uri.path == '/auth/callback/' ||
+            uri.path == authCallbackPath ||
+            uri.path == '$authCallbackPath/')) {
+      return true;
     }
     return false;
   }

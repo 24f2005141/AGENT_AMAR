@@ -4,7 +4,9 @@ import '../models/agent_analysis.dart';
 import '../models/email.dart';
 import '../theme/app_theme.dart';
 import '../theme/responsive.dart';
+import 'bouncy_tap.dart';
 import 'countdown_timer_view.dart';
+import 'glass_container.dart';
 import 'priority_badge.dart';
 
 class AttentionEmailCard extends StatelessWidget {
@@ -30,32 +32,26 @@ class AttentionEmailCard extends StatelessWidget {
     final isCritical = email.analysis.priority == PriorityLevel.critical;
     final isSnoozed = email.isSnoozed;
 
-    return Container(
-      margin: const EdgeInsets.only(bottom: 12),
-      decoration: BoxDecoration(
-        color: isCritical
-            ? const Color(0xFF1E384D)
-            : AppColors.surfaceCard,
+    return BouncyTap(
+      onTap: onOpen,
+      scaleLowerBound: 0.985,
+      child: GlassContainer(
+        margin: const EdgeInsets.only(bottom: 12),
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(
-          color: isCritical
-              ? AppColors.critical.withValues(alpha: 0.7)
-              : AppColors.border,
-          width: isCritical ? 1.5 : 1,
-        ),
-        boxShadow: isCritical
-            ? [
-                BoxShadow(
-                  color: AppColors.critical.withValues(alpha: 0.18),
-                  blurRadius: 16,
-                  offset: const Offset(0, 4),
-                ),
-              ]
-            : null,
-      ),
-      child: InkWell(
-        onTap: onOpen,
-        borderRadius: BorderRadius.circular(16),
+        enableGlow: isCritical,
+        glowColor: AppColors.critical,
+        glowBlur: 18,
+        borderWidth: isCritical ? 1.5 : 1,
+        borderColor: isCritical
+            ? AppColors.critical.withValues(alpha: 0.7)
+            : isFeatured
+                ? AppColors.warmBeige.withValues(alpha: 0.35)
+                : AppColors.border,
+        gradient: isCritical
+            ? AppGradients.criticalCard
+            : isFeatured
+                ? AppGradients.featuredCard
+                : AppGradients.card,
         child: Padding(
           padding: const EdgeInsets.all(16),
           child: Column(

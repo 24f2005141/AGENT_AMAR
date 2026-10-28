@@ -93,33 +93,41 @@ class _AgentTimelineState extends State<AgentTimeline> {
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          Row(
-                            children: [
-                              Text(
-                                trace.agentName.toUpperCase(),
-                                style: AppTheme.mono(
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.bold,
-                                  color: _getNodeColor(trace.agentName),
-                                ),
-                              ),
-                              const SizedBox(width: 6),
-                              Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
-                                decoration: BoxDecoration(
-                                  color: AppColors.surface,
-                                  borderRadius: BorderRadius.circular(4),
-                                ),
-                                child: Text(
-                                  '${(trace.confidence * 100).toInt()}% conf',
-                                  style: AppTheme.mono(
-                                    fontSize: 8,
-                                    color: AppColors.textSecondary,
+                          Expanded(
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Flexible(
+                                  child: Text(
+                                    trace.agentName.toUpperCase(),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: AppTheme.mono(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.bold,
+                                      color: _getNodeColor(trace.agentName),
+                                    ),
                                   ),
                                 ),
-                              ),
-                            ],
+                                const SizedBox(width: 6),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+                                  decoration: BoxDecoration(
+                                    color: AppColors.surface,
+                                    borderRadius: BorderRadius.circular(4),
+                                  ),
+                                  child: Text(
+                                    '${(trace.confidence * 100).toInt()}% conf',
+                                    style: AppTheme.mono(
+                                      fontSize: 8,
+                                      color: AppColors.textSecondary,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
                           ),
+                          const SizedBox(width: 8),
                           Text(
                             DateFormat('HH:mm:ss').format(trace.timestamp),
                             style: AppTheme.mono(fontSize: 10, color: AppColors.textMuted),

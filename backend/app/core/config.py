@@ -77,6 +77,10 @@ class Settings(BaseModel):
     # ``google_redirect_uri_resolved`` yields MUST match an Authorized redirect
     # URI on the Google OAuth client.
     google_redirect_uri: str = ""
+    # Free-hosted Firebase domain (e.g. "my-project.web.app" or "https://my-project.web.app").
+    # When set, ``google_redirect_uri_resolved`` automatically points to
+    # ``https://<firebase_auth_domain>/auth/callback`` — no tunnels or localhost redirects needed.
+    firebase_auth_domain: str = ""
     google_token_storage_path: str = ".tokens"
 
     # --- Persistence (Phase 9) ---
@@ -295,12 +299,23 @@ class Settings(BaseModel):
     def google_redirect_uri_resolved(self) -> str:
         """The single source of truth for the OAuth redirect URI.
 
-        Explicit ``GOOGLE_REDIRECT_URI`` wins (back-compat); otherwise it is
-        derived from ``API_PUBLIC_BASE_URL`` so a mobile OAuth callback is never
-        pointed at ``localhost`` just because that was a default.
+        Explicit ``GOOGLE_REDIRECT_URI`` wins (back-compat). Otherwise, if
+        ``FIREBASE_AUTH_DOMAIN`` (or ``FIREBASE_PROJECT_ID`` without a custom API base)
+        is set, it derives the free-hosted HTTPS Firebase callback URL:
+        ``https://<domain>/auth/callback``.
+        Otherwise it is derived from ``API_PUBLIC_BASE_URL`` so a mobile OAuth
+        callback is never pointed at ``localhost`` just because that was a default.
         """
         if self.google_redirect_uri:
             return self.google_redirect_uri
+        if self.firebase_auth_domain:
+            domain = self.firebase_auth_domain.strip()
+            if not domain.startswith("http://") and not domain.startswith("https://"):
+                domain = f"https://{domain}"
+            return f"{domain.rstrip('/')}/auth/callback"
+        if self.firebase_project_id and not self.api_public_base_url:
+            proj = self.firebase_project_id.strip()
+            return f"https://{proj}.web.app/auth/callback"
         return f"{self.api_public_base_url_resolved}/api/v1/auth/google/callback"
 
     @property

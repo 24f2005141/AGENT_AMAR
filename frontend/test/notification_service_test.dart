@@ -102,5 +102,14 @@ void main() {
       expect(payloadMap['type'], 'deadline_escalation');
       expect(payloadMap['requires_alarm'], true);
     });
+
+    test('Alarm channel is configured for system phone alarm ringtone, insistent flag, and wake', () {
+      expect(NotificationService.channelAlarmsId, 'agent_amar_alarm_clock_v4');
+      expect(NotificationService.alarmSound.sound, 'content://settings/system/alarm_alert');
+      expect(NotificationService.alarmInsistentFlag.single, 4);
+      expect(NotificationService.alarmActions.length, 2);
+      expect(NotificationService.alarmActions[0].id, 'action_dismiss');
+      expect(NotificationService.alarmActions[1].id, 'action_snooze');
+    });
   });
 }

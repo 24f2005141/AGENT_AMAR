@@ -1,0 +1,31 @@
+# Caddyfile for AGENT AMAR
+# Automatically provisions and renews Let's Encrypt TLS certificates
+# for the EC2 public domain ({$DOMAIN}, e.g. 54.210.12.34.nip.io).
+
+{$DOMAIN:localhost} {
+    encode zstd gzip
+
+    # Reverse proxy to the local FastAPI backend (Gunicorn + Uvicorn)
+    reverse_proxy 127.0.0.1:8000 {
+        header_up Host {host}
+        header_up X-Real-IP {remote_host}
+        header_up X-Forwarded-For {remote_host}
+        header_up X-Forwarded-Proto {scheme}
+    }
+
+    # Security headers
+    header {
+        Strict-Transport-Security "max-age=31536000; includeSubDomains; preload"
+        X-Content-Type-Options "nosniff"
+        X-Frame-Options "DENY"
+        Referrer-Policy "strict-origin-when-cross-origin"
+    }
+
+    # Access logging
+    log {
+        output file /var/log/caddy/agent-amar-access.log {
+            roll_size 20mb
+            roll_keep 5
+        }
+    }
+}

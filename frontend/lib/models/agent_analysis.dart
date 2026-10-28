@@ -99,6 +99,33 @@ class AgentAnalysis {
     this.metadata,
   });
 
+  AgentAnalysis copyWith({
+    String? category,
+    PriorityLevel? priority,
+    bool? actionRequired,
+    String? actionType,
+    String? actionDescription,
+    DateTime? deadline,
+    bool clearDeadline = false,
+    double? confidence,
+    String? reasoningSummary,
+    List<AgentTrace>? traces,
+    Map<String, dynamic>? metadata,
+  }) {
+    return AgentAnalysis(
+      category: category ?? this.category,
+      priority: priority ?? this.priority,
+      actionRequired: actionRequired ?? this.actionRequired,
+      actionType: actionType ?? this.actionType,
+      actionDescription: actionDescription ?? this.actionDescription,
+      deadline: clearDeadline ? null : (deadline ?? this.deadline),
+      confidence: confidence ?? this.confidence,
+      reasoningSummary: reasoningSummary ?? this.reasoningSummary,
+      traces: traces ?? this.traces,
+      metadata: metadata ?? this.metadata,
+    );
+  }
+
   factory AgentAnalysis.fromJson(Map<String, dynamic> json) {
     return AgentAnalysis(
       category: json['category'] ?? json['final_category'] ?? 'GENERAL',

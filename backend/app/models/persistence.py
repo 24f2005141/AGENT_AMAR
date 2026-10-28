@@ -175,6 +175,14 @@ class ClearAcknowledgedResult(BaseModel):
     acknowledged: int = 0
 
 
+class ClearExpiredDeadlinesResult(BaseModel):
+    """Result of ``POST /api/v1/emails/clear-expired-deadlines`` — how many
+    emails with expired deadlines/timeline commitments were cleared.
+    Nothing is deleted; no Gmail call."""
+
+    cleared: int = 0
+
+
 class PersistedRef(BaseModel):
     """Compact persistence result attached to the /process response."""
 

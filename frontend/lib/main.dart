@@ -16,11 +16,15 @@ import 'services/home_widget_service.dart';
 import 'services/local_first_email_repository.dart';
 import 'services/local_schedule_service.dart';
 import 'services/notification_service.dart';
+import 'models/notification_event.dart';
+import 'models/scheduled_event.dart';
 import 'services/push_messaging_service.dart';
 import 'services/widget_deep_links.dart';
 import 'state/auth_controller.dart';
 import 'state/inbox_controller.dart';
 import 'theme/app_theme.dart';
+import 'theme/responsive.dart';
+import 'widgets/alarm_dialog.dart';
 
 final GlobalKey<NavigatorState> appNavigatorKey = GlobalKey<NavigatorState>();
 
@@ -96,6 +100,7 @@ class _AgentAmarAppState extends State<AgentAmarApp> {
   bool _ownsPushService = false;
   DeepLinkPort? _deepLinks;
   StreamSubscription<Uri>? _widgetLinkSub;
+  StreamSubscription<ScheduledEvent>? _alarmSub;
 
   @override
   void initState() {
@@ -177,6 +182,7 @@ class _AgentAmarAppState extends State<AgentAmarApp> {
     // Best-effort — reminders still fire (inexact-but-timely) if declined;
     // see NotificationService.requestExactAlarmPermission.
     unawaited(notifService.requestExactAlarmPermission());
+    unawaited(notifService.requestFullScreenIntentPermission());
 
     // Resolve the device timezone once here, so scheduling calls later never
     // pay for a platform round-trip (see NotificationService).
@@ -192,14 +198,83 @@ class _AgentAmarAppState extends State<AgentAmarApp> {
     // backend nor any Gmail/email fetch.
     unawaited(LocalScheduleService().load());
 
+    _alarmSub = LocalScheduleService().onAlarmFired.listen(_handleForegroundAlarm);
+    LocalScheduleService().startForegroundTicker();
+
     final launchPayload = await notifService.checkLaunchNotification();
     if (launchPayload != null) {
       final emailId = launchPayload['email_id'] as String?;
-      if (emailId != null && emailId.isNotEmpty) {
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          _handleNotificationTap(emailId, launchPayload);
-        });
-      }
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _handleNotificationTap(emailId, launchPayload);
+      });
+    }
+  }
+
+  void _handleForegroundAlarm(ScheduledEvent event) {
+    if (event.isAlarm) {
+      NotificationService().showForegroundAlarm(
+        id: event.id,
+        title: event.title,
+        body: event.body,
+        emailId: event.emailId,
+      );
+    }
+
+    void showDialogNow() {
+      final navContext =
+          widget.navigatorKey?.currentContext ?? appNavigatorKey.currentContext;
+      if (navContext == null || !navContext.mounted) return;
+
+      final notifEvent = NotificationEvent(
+        id: event.id.toString(),
+        emailId: event.emailId ?? '',
+        emailSubject: event.title,
+        notificationType: event.type.name,
+        severity: NotificationSeverity.alarm,
+        title: event.title,
+        message: event.body,
+        createdAt: event.createdAt,
+        requiresAlarm: event.isAlarm,
+      );
+
+      AlarmDialog.show(
+        navContext,
+        event: notifEvent,
+        onOpenEmail: () {
+          Navigator.of(navContext, rootNavigator: true).pop();
+          NotificationService().cancelEvent(event.id);
+          if (event.emailId != null && event.emailId!.isNotEmpty) {
+            _navigateToEmail(event.emailId!);
+          } else {
+            mainNavigationTab.value = 3;
+          }
+        },
+        onSnoozeBriefly: () {
+          Navigator.of(navContext, rootNavigator: true).pop();
+          NotificationService().cancelEvent(event.id);
+          LocalScheduleService().reschedule(
+            event.id,
+            DateTime.now().add(const Duration(minutes: 10)),
+          );
+        },
+        onMarkComplete: () {
+          Navigator.of(navContext, rootNavigator: true).pop();
+          NotificationService().cancelEvent(event.id);
+          LocalScheduleService().cancel(event.id);
+        },
+        onDismiss: () {
+          Navigator.of(navContext, rootNavigator: true).pop();
+          NotificationService().cancelEvent(event.id);
+        },
+      );
+    }
+
+    final navContext =
+        widget.navigatorKey?.currentContext ?? appNavigatorKey.currentContext;
+    if (navContext == null || !navContext.mounted) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => showDialogNow());
+    } else {
+      showDialogNow();
     }
   }
 
@@ -252,13 +327,12 @@ class _AgentAmarAppState extends State<AgentAmarApp> {
     }
   }
 
-  Future<void> _handleNotificationTap(String? emailId, Map<String, dynamic> payload) async {
-    if (emailId == null || emailId.isEmpty) return;
+  Future<void> _navigateToEmail(String emailId) async {
     final inbox = _injectedController;
     if (inbox == null) {
       // App still initialising / user not authenticated yet — hold the payload
       // and replay it once the inbox is ready (terminated-launch flow).
-      _pushService?.pendingPush.value = PendingPush(emailId, payload);
+      _pushService?.pendingPush.value = PendingPush(emailId, const {});
       return;
     }
     try {
@@ -273,12 +347,79 @@ class _AgentAmarAppState extends State<AgentAmarApp> {
         }
       }
     } catch (e) {
-      debugPrint('[AgentAmarApp] Error navigating on notification tap: $e');
+      debugPrint('[AgentAmarApp] Error navigating to email: $e');
+    }
+  }
+
+  Future<void> _handleNotificationTap(String? emailId, Map<String, dynamic> payload) async {
+    final actionId = payload['action_id'] as String?;
+    final eventId = payload['scheduled_event_id'] is int
+        ? payload['scheduled_event_id'] as int
+        : int.tryParse(payload['scheduled_event_id']?.toString() ?? '');
+
+    if (actionId == 'action_dismiss') {
+      if (eventId != null) {
+        LocalScheduleService().cancel(eventId);
+        NotificationService().cancelEvent(eventId);
+      }
+      return;
+    }
+    if (actionId == 'action_snooze') {
+      if (eventId != null) {
+        NotificationService().cancelEvent(eventId);
+        LocalScheduleService().reschedule(
+          eventId,
+          DateTime.now().add(const Duration(minutes: 10)),
+        );
+      }
+      return;
+    }
+
+    final isReminderOrAlarm = payload['type'] == 'scheduled_event' ||
+        payload['type'] == 'user_reminder' ||
+        payload['type'] == 'deadline_alarm' ||
+        payload['requires_alarm'] == true;
+
+    if (isReminderOrAlarm) {
+
+      ScheduledEvent? event;
+      if (eventId != null) {
+        event = LocalScheduleService().find(eventId);
+      }
+      event ??= ScheduledEvent(
+        id: eventId ?? DateTime.now().millisecondsSinceEpoch,
+        type: payload['type'] == 'user_reminder'
+            ? ScheduledEventType.userReminder
+            : ScheduledEventType.deadlineDue,
+        emailId: emailId,
+        sourceKey: eventId != null
+            ? 'reminder:$eventId'
+            : 'alarm:${DateTime.now().millisecondsSinceEpoch}',
+        title: (payload['title'] as String?)?.isNotEmpty == true
+            ? payload['title'] as String
+            : (payload['type'] == 'user_reminder' ? 'Sorted Reminder' : 'Sorted Alarm'),
+        body: (payload['body'] as String?)?.isNotEmpty == true
+            ? payload['body'] as String
+            : (payload['subject'] as String? ?? 'Scheduled alert is ringing'),
+        scheduledAt: DateTime.now(),
+        isAlarm: true,
+        createdAt: DateTime.now().toUtc(),
+        updatedAt: DateTime.now().toUtc(),
+      );
+
+      _handleForegroundAlarm(event);
+      return;
+    }
+
+    if (emailId != null && emailId.isNotEmpty) {
+      await _navigateToEmail(emailId);
     }
   }
 
   @override
   void dispose() {
+    _alarmSub?.cancel();
+    LocalScheduleService().stopForegroundTicker();
     if (_ownsAuthController) _authController.dispose();
     if (_ownsPushService) _pushService?.dispose();
     super.dispose();
@@ -291,6 +432,9 @@ class _AgentAmarAppState extends State<AgentAmarApp> {
       title: 'Sorted',
       debugShowCheckedModeBanner: false,
       theme: AppTheme.darkTheme,
+      builder: (context, child) => BoundedTextScale(
+        child: child ?? const SizedBox.shrink(),
+      ),
       home: AuthGate(
         authController: _authController,
         repository: _repository,

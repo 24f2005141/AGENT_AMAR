@@ -7,14 +7,16 @@ class AppColors {
   static const Color secondarySurface = Color(0xFF234C6A);
   static const Color mutedSlate = Color(0xFF456882);
   static const Color warmBeige = Color(0xFFD2C1B6);
+  static const Color warmBeigeLight = Color(0xFFEADBCE);
   
   // Background & Surfaces
-  static const Color background = Color(0xFF0C141B);
-  static const Color surface = Color(0xFF142838);
-  static const Color surfaceCard = Color(0xFF1B364B);
-  static const Color surfaceElevated = Color(0xFF234C6A);
+  static const Color background = Color(0xFF090E14);
+  static const Color surface = Color(0xFF11202D);
+  static const Color surfaceCard = Color(0xFF162C3F);
+  static const Color surfaceElevated = Color(0xFF203C54);
   static const Color border = Color(0x73456882);
   static const Color borderLight = Color(0x33456882);
+  static const Color borderHighlight = Color(0x2BFFFFFF);
 
   // Status & Priority Colors
   static const Color critical = Color(0xFFFF5C5C);
@@ -24,11 +26,50 @@ class AppColors {
   static const Color success = Color(0xFF38D39F);
   static const Color info = Color(0xFF64B5F6);
 
+  // Luminous Accents & Ambient Glows
+  static const Color electricCyan = Color(0xFF00E5FF);
+  static const Color electricViolet = Color(0xFF8B5CF6);
+  static const Color neonAmber = Color(0xFFF59E0B);
+  static const Color accentGlow = Color(0x26D2C1B6);
+  static const Color criticalGlow = Color(0x33FF5C5C);
+
   // Text Colors
   static const Color textPrimary = Color(0xFFF0F4F8);
   static const Color textSecondary = Color(0xFF9CB3C9);
   static const Color textMuted = Color(0xFF6B889F);
-  static const Color textDark = Color(0xFF1B3C53);
+  static const Color textDark = Color(0xFF090E14);
+}
+
+class AppGradients {
+  static const LinearGradient card = LinearGradient(
+    begin: Alignment.topLeft,
+    end: Alignment.bottomRight,
+    colors: [Color(0xFF183247), Color(0xFF132535)],
+  );
+
+  static const LinearGradient criticalCard = LinearGradient(
+    begin: Alignment.topLeft,
+    end: Alignment.bottomRight,
+    colors: [Color(0xFF2B202A), Color(0xFF182A3A)],
+  );
+
+  static const LinearGradient featuredCard = LinearGradient(
+    begin: Alignment.topLeft,
+    end: Alignment.bottomRight,
+    colors: [Color(0xFF1E3F5A), Color(0xFF152A3C)],
+  );
+
+  static const LinearGradient warmBeigeButton = LinearGradient(
+    begin: Alignment.topLeft,
+    end: Alignment.bottomRight,
+    colors: [Color(0xFFE5D7CD), Color(0xFFC7B3A3)],
+  );
+
+  static const LinearGradient specularBorder = LinearGradient(
+    begin: Alignment.topLeft,
+    end: Alignment.bottomRight,
+    colors: [Color(0x33FFFFFF), Color(0x08FFFFFF)],
+  );
 }
 
 class AppTheme {

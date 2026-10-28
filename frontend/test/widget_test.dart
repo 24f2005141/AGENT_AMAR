@@ -84,7 +84,7 @@ void main() {
 
     await tester.pumpWidget(
       MaterialApp(
-        home: ProfileScreen(authController: auth, inboxController: controller),
+        home: ProfileScreen(authController: auth, inboxController: controller, showDevSettings: true),
       ),
     );
     await tester.pumpAndSettle();

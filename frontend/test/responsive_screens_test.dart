@@ -8,12 +8,16 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:agent_amar/models/agent_analysis.dart';
 import 'package:agent_amar/models/email.dart';
 import 'package:agent_amar/models/user_state.dart';
+import 'package:agent_amar/models/notification_event.dart';
 import 'package:agent_amar/screens/login_screen.dart';
+import 'package:agent_amar/screens/main_navigation_screen.dart';
 import 'package:agent_amar/services/auth_session_store.dart';
 import 'package:agent_amar/services/email_repository.dart';
 import 'package:agent_amar/state/auth_controller.dart';
+import 'package:agent_amar/state/inbox_controller.dart';
 import 'package:agent_amar/theme/app_theme.dart';
 import 'package:agent_amar/theme/responsive.dart';
+import 'package:agent_amar/widgets/alarm_dialog.dart';
 import 'package:agent_amar/widgets/attention_email_card.dart';
 
 import 'responsive_harness.dart';
@@ -198,6 +202,81 @@ void main() {
       expect(await widthAt(const Size(360, 800)), 360);
       // Prose does not run the full width of a large tablet.
       expect(await widthAt(const Size(1280, 800)), lessThanOrEqualTo(720));
+    });
+  });
+
+  group('AlarmDialog across all viewports and text scales', () {
+    final event = NotificationEvent(
+      id: 'alarm_test',
+      emailId: 'e1',
+      emailSubject: LongText.subject,
+      notificationType: 'DEADLINE_ALARM',
+      severity: NotificationSeverity.alarm,
+      title: 'Action Required',
+      message: 'Action deadline reached - requires immediate user triage',
+      createdAt: DateTime.now(),
+      requiresAlarm: true,
+    );
+
+    for (final viewport in kAllViewports) {
+      for (final scale in kTextScales) {
+        testWidgets('${viewport.name} @ ${scale}x', (tester) async {
+          await expectNoOverflow(
+            tester,
+            () => _host(AlarmDialog(
+              event: event,
+              onOpenEmail: () {},
+              onSnoozeBriefly: () {},
+              onMarkComplete: () {},
+              onDismiss: () {},
+            )),
+            viewport: viewport,
+            textScale: scale,
+          );
+        });
+      }
+    }
+  });
+
+  group('MainNavigationScreen adaptive layout', () {
+    testWidgets('shows BottomNavigationBar on phone and NavigationRail on tablet',
+        (tester) async {
+      final controller = InboxController(
+        repository: MockEmailRepository(),
+        enableCountdownTimer: false,
+      );
+      final auth = AuthController(
+        repository: MockEmailRepository(),
+        store: InMemoryAuthSessionStore(),
+      );
+
+      // 1. Phone layout (< 600px)
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      await tester.pumpWidget(_host(MainNavigationScreen(
+        controller: controller,
+        authController: auth,
+      )));
+      await tester.pump(const Duration(milliseconds: 50));
+
+      expect(find.byType(BottomNavigationBar), findsOneWidget);
+      expect(find.byType(NavigationRail), findsNothing);
+
+      // 2. Tablet layout (>= 600px)
+      tester.view.physicalSize = const Size(800, 1280);
+      await tester.pumpWidget(_host(MainNavigationScreen(
+        controller: controller,
+        authController: auth,
+      )));
+      await tester.pump(const Duration(milliseconds: 50));
+
+      expect(find.byType(NavigationRail), findsOneWidget);
+      expect(find.byType(BottomNavigationBar), findsNothing);
+
+      controller.dispose();
+      auth.dispose();
     });
   });
 }

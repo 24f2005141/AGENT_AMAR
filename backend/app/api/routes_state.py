@@ -20,6 +20,7 @@ from app.models.feedback import ClassificationFeedbackOut, ClassificationFeedbac
 from app.models.persistence import (
     ActionStateOut,
     ClearAcknowledgedResult,
+    ClearExpiredDeadlinesResult,
     DeadlineStateOut,
     EmailStateDetailOut,
     EmailStateOut,
@@ -129,6 +130,20 @@ def clear_acknowledged(
     is deleted, no Gmail call is made, your Gmail messages are untouched.
     Idempotent."""
     return ClearAcknowledgedResult(acknowledged=svc.clear_acknowledged())
+
+
+@router.post("/emails/clear-expired-deadlines", response_model=ClearExpiredDeadlinesResult)
+def clear_expired_deadlines(
+    even_if_unread: bool = Query(default=True),
+    svc: PersistenceService = Depends(get_persistence_service),
+) -> ClearExpiredDeadlinesResult:
+    """Clear all active emails whose deadlines/timeline commitments have passed.
+
+    Resolves them from the active attention feed (setting is_completed=True)
+    even if unread. Cancels monitoring and completes pending actions.
+    Does not delete anything from Gmail. Idempotent."""
+    cleared = svc.clear_expired_deadlines(even_if_unread=even_if_unread)
+    return ClearExpiredDeadlinesResult(cleared=cleared)
 
 
 @router.get("/emails/{email_id}", response_model=EmailStateDetailOut)
@@ -253,6 +268,26 @@ def dismiss_action(
     result = svc.set_action_status(email_id, action_ref, "DISMISSED")
     if result is None:
         raise HTTPException(status_code=404, detail="email or action not found")
+    return get_email(email_id, db, user)
+
+
+@router.delete("/emails/{email_id}/deadlines", response_model=EmailStateDetailOut)
+@router.patch("/emails/{email_id}/deadlines/dismiss", response_model=EmailStateDetailOut)
+def dismiss_deadlines(
+    email_id: str,
+    svc: PersistenceService = Depends(get_persistence_service),
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+) -> EmailStateDetailOut:
+    """Cross out / dismiss the assigned deadline for an email.
+
+    Clears the concrete deadline and stops monitoring so the email no longer
+    appears in active deadlines or triggers automated alarms, while keeping the
+    underlying email intact.
+    """
+    record = svc.dismiss_deadlines(email_id)
+    if record is None:
+        raise HTTPException(status_code=404, detail="email not found")
     return get_email(email_id, db, user)
 
 

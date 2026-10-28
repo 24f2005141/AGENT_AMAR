@@ -8,6 +8,7 @@ import '../models/agent_analysis.dart';
 import '../services/api_error.dart';
 import '../state/inbox_controller.dart';
 import '../theme/app_theme.dart';
+import '../theme/responsive.dart';
 import '../widgets/classification_picker_sheet.dart';
 import '../widgets/reply_suggestions_panel.dart';
 
@@ -109,11 +110,17 @@ class _FullEmailScreenState extends State<FullEmailScreen> {
         title: Text('FULL EMAIL',
             style: AppTheme.brandTitle(fontSize: 16, fontWeight: FontWeight.bold)),
       ),
-      body: _loading
-          ? const Center(child: CircularProgressIndicator(color: AppColors.warmBeige))
-          : _error != null
-              ? _buildError()
-              : _buildContent(_email!),
+      body: SafeArea(
+        top: false,
+        child: _loading
+            ? const Center(child: CircularProgressIndicator(color: AppColors.warmBeige))
+            : _error != null
+                ? SingleChildScrollView(child: _buildError())
+                : ReadableWidth(
+                    maxWidth: 800,
+                    child: _buildContent(_email!),
+                  ),
+      ),
     );
   }
 
@@ -186,9 +193,15 @@ class _FullEmailScreenState extends State<FullEmailScreen> {
               Text('CLASSIFICATION',
                   style: AppTheme.label(fontSize: 11, color: AppColors.textMuted)),
               const SizedBox(width: 10),
-              Text(primaryCategoryLabel(_primary),
-                  style: AppTheme.bodyMedium(fontSize: 12, color: AppColors.textPrimary)),
-              const Spacer(),
+              Expanded(
+                child: Text(
+                  primaryCategoryLabel(_primary),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppTheme.bodyMedium(fontSize: 12, color: AppColors.textPrimary),
+                ),
+              ),
+              const SizedBox(width: 8),
               TextButton.icon(
                 onPressed: _busyReclassify ? null : _changeClassification,
                 icon: _busyReclassify
@@ -224,8 +237,14 @@ class _FullEmailScreenState extends State<FullEmailScreen> {
                   children: [
                     const Icon(Icons.article_outlined, size: 13, color: AppColors.textMuted),
                     const SizedBox(width: 6),
-                    Text('Converted from a formatted (HTML) email',
-                        style: AppTheme.label(fontSize: 10, color: AppColors.textMuted)),
+                    Expanded(
+                      child: Text(
+                        'Converted from a formatted (HTML) email',
+                        style: AppTheme.label(fontSize: 10, color: AppColors.textMuted),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
                   ],
                 ),
                 const SizedBox(height: 10),

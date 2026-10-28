@@ -51,7 +51,10 @@ class LocalScheduleService extends ChangeNotifier {
     required ScheduledEventStore store,
     required ScheduleNotifier notifier,
   }) =>
-      LocalScheduleService._(store: store, notifier: notifier);
+      LocalScheduleService._(
+        store: store,
+        notifier: notifier,
+      );
 
   LocalScheduleService._({
     required ScheduledEventStore store,
@@ -61,6 +64,26 @@ class LocalScheduleService extends ChangeNotifier {
 
   final ScheduledEventStore _store;
   final ScheduleNotifier _notifier;
+  bool _foregroundTickerEnabled = false;
+
+  void startForegroundTicker() {
+    _foregroundTickerEnabled = true;
+    _scheduleNextForegroundCheck();
+  }
+
+  void stopForegroundTicker() {
+    _foregroundTickerEnabled = false;
+    _foregroundTicker?.cancel();
+    _foregroundTicker = null;
+  }
+
+  Timer? _foregroundTicker;
+  final StreamController<ScheduledEvent> _onAlarmFiredController =
+      StreamController<ScheduledEvent>.broadcast();
+
+  /// Emits whenever an alarm / reminder reaches its scheduled time while the
+  /// app is open in the foreground.
+  Stream<ScheduledEvent> get onAlarmFired => _onAlarmFiredController.stream;
 
   /// Exposes the backing store so a test can simulate "app restart" by
   /// constructing a fresh service over the same store.
@@ -126,6 +149,14 @@ class LocalScheduleService extends ChangeNotifier {
   List<ScheduledEvent> pendingDeadlineEventsForEmail(String emailId) =>
       pendingDeadlineEvents.where((e) => e.emailId == emailId).toList();
 
+  /// Lookup a scheduled event by its unique id.
+  ScheduledEvent? find(int id) {
+    for (final e in _events) {
+      if (e.id == id) return e;
+    }
+    return null;
+  }
+
   // --- lifecycle -----------------------------------------------------
 
   /// Load persisted events (call once at startup) and reconcile:
@@ -153,7 +184,50 @@ class LocalScheduleService extends ChangeNotifier {
     for (final e in _events.where((e) => e.isPending)) {
       await _schedule(e);
     }
+    _scheduleNextForegroundCheck();
     notifyListeners();
+  }
+
+  void _scheduleNextForegroundCheck() {
+    if (!_foregroundTickerEnabled) return;
+    _foregroundTicker?.cancel();
+    final now = DateTime.now().toUtc();
+    final pendingEvents = _events.where((e) => e.isPending).toList();
+    if (pendingEvents.isEmpty) return;
+
+    pendingEvents.sort((a, b) => a.scheduledAt.compareTo(b.scheduledAt));
+    final soonest = pendingEvents.first;
+    final diff = soonest.scheduledAt.difference(now);
+
+    final delay = diff.isNegative
+        ? const Duration(milliseconds: 100)
+        : (diff > const Duration(minutes: 1)
+            ? const Duration(seconds: 30)
+            : diff + const Duration(milliseconds: 200));
+
+    _foregroundTicker = Timer(delay, () {
+      _checkForegroundAlarms();
+    });
+  }
+
+  Future<void> _checkForegroundAlarms() async {
+    final now = DateTime.now().toUtc();
+    var changed = false;
+    for (var i = 0; i < _events.length; i++) {
+      final e = _events[i];
+      if (e.isPending && !e.scheduledAt.isAfter(now)) {
+        _events[i] = e.copyWith(status: ScheduledEventStatus.fired);
+        changed = true;
+        if (!_onAlarmFiredController.isClosed) {
+          _onAlarmFiredController.add(e);
+        }
+      }
+    }
+    if (changed) {
+      await _persist();
+      notifyListeners();
+    }
+    _scheduleNextForegroundCheck();
   }
 
   Future<void> _persist() => _store.saveAll(_events);
@@ -176,17 +250,20 @@ class LocalScheduleService extends ChangeNotifier {
     String? emailId,
     required String label,
     required DateTime scheduledAt,
+    bool isAlarm = true,
   }) =>
       _serialize(() => _createReminderLocked(
             emailId: emailId,
             label: label,
             scheduledAt: scheduledAt,
+            isAlarm: isAlarm,
           ));
 
   Future<ScheduledEvent> _createReminderLocked({
     String? emailId,
     required String label,
     required DateTime scheduledAt,
+    bool isAlarm = true,
   }) async {
     if (!_loaded) await _loadLocked();
     final id = await _store.nextId();
@@ -199,12 +276,14 @@ class LocalScheduleService extends ChangeNotifier {
       title: 'Sorted Reminder',
       body: label,
       scheduledAt: scheduledAt.toUtc(),
+      isAlarm: isAlarm,
       createdAt: now,
       updatedAt: now,
     );
     _events = [..._events, event];
     await _persist();
     await _schedule(event);
+    _scheduleNextForegroundCheck();
     notifyListeners();
     return event;
   }
@@ -226,6 +305,7 @@ class LocalScheduleService extends ChangeNotifier {
     _events = List.of(_events)..[idx] = updated;
     await _persist();
     await _schedule(updated);
+    _scheduleNextForegroundCheck();
     notifyListeners();
     return updated;
   }
@@ -246,6 +326,7 @@ class LocalScheduleService extends ChangeNotifier {
     _events = List.of(_events)
       ..[idx] = existing.copyWith(status: ScheduledEventStatus.cancelled);
     await _persist();
+    _scheduleNextForegroundCheck();
     notifyListeners();
   }
 
@@ -387,8 +468,18 @@ class LocalScheduleService extends ChangeNotifier {
     return 'Deadline in ${offset.inHours}h';
   }
 
+  @override
+  void dispose() {
+    _foregroundTicker?.cancel();
+    _onAlarmFiredController.close();
+    super.dispose();
+  }
+
   @visibleForTesting
-  static void resetAppInstanceForTest() => _appInstance = null;
+  static void resetAppInstanceForTest() {
+    _appInstance?._foregroundTicker?.cancel();
+    _appInstance = null;
+  }
 }
 
 /// What one reconciliation pass actually changed — surfaced so tests (and

@@ -51,6 +51,35 @@ class NotificationService implements ScheduleNotifier {
   static const String channelUrgentName = 'Sorted Urgent & Deadlines';
   static const String channelUrgentDesc = 'Critical deadlines, approaching placement/internship cutoffs, and alarms';
 
+  static const String channelAlarmsId = 'agent_amar_alarm_clock_v4';
+  static const String channelAlarmsName = 'Sorted Alarms & Reminders';
+  static const String channelAlarmsDesc = 'Critical alarms and reminders that ring even in silent/DND mode';
+
+  static const AndroidNotificationSound alarmSound =
+      UriAndroidNotificationSound('content://settings/system/alarm_alert');
+
+  static final Int64List alarmVibrationPattern =
+      Int64List.fromList([0, 1000, 500, 1000, 500, 1000, 500, 1000]);
+
+  /// Notification.FLAG_INSISTENT (4): loops the alarm audio continuously until
+  /// the notification is explicitly dismissed or acknowledged.
+  static final Int32List alarmInsistentFlag = Int32List.fromList([4]);
+
+  static const List<AndroidNotificationAction> alarmActions = [
+    AndroidNotificationAction(
+      'action_dismiss',
+      'DISMISS',
+      cancelNotification: true,
+      showsUserInterface: true,
+    ),
+    AndroidNotificationAction(
+      'action_snooze',
+      'SNOOZE (10m)',
+      cancelNotification: true,
+      showsUserInterface: true,
+    ),
+  ];
+
   bool get isInitialized => _isInitialized;
   Set<String> get deliveredIds => Set.unmodifiable(_deliveredNotificationIds);
 
@@ -117,17 +146,36 @@ class NotificationService implements ScheduleNotifier {
             channelRemindersName,
             description: channelRemindersDesc,
             importance: Importance.high,
+            enableVibration: true,
+            playSound: true,
           ),
         );
 
         await androidPlugin.createNotificationChannel(
-          const AndroidNotificationChannel(
+          AndroidNotificationChannel(
             channelUrgentId,
             channelUrgentName,
             description: channelUrgentDesc,
             importance: Importance.max,
             enableVibration: true,
+            vibrationPattern: alarmVibrationPattern,
             playSound: true,
+            sound: alarmSound,
+            audioAttributesUsage: AudioAttributesUsage.alarm,
+          ),
+        );
+
+        await androidPlugin.createNotificationChannel(
+          AndroidNotificationChannel(
+            channelAlarmsId,
+            channelAlarmsName,
+            description: channelAlarmsDesc,
+            importance: Importance.max,
+            enableVibration: true,
+            vibrationPattern: alarmVibrationPattern,
+            playSound: true,
+            sound: alarmSound,
+            audioAttributesUsage: AudioAttributesUsage.alarm,
           ),
         );
       }
@@ -174,6 +222,14 @@ class NotificationService implements ScheduleNotifier {
   /// to within a few minutes of the requested time, never "only on app
   /// reload". This is an honest platform limitation, not a bug: see Part 4 of
   /// the reminder redesign.
+  bool? _exactAlarmAllowed;
+
+  /// Android 12+ (S) requires the user to explicitly grant exact-alarm
+  /// scheduling (Settings → Alarms & reminders) or USE_EXACT_ALARM on Android 13+.
+  /// Ask once at startup; if declined (or on older/other platforms) reminders
+  /// still fire via [AndroidScheduleMode.inexactAllowWhileIdle] — OS-batched
+  /// to within a few minutes of the requested time, never "only on app
+  /// reload".
   Future<bool> requestExactAlarmPermission() async {
     if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return true;
     try {
@@ -182,9 +238,30 @@ class NotificationService implements ScheduleNotifier {
       final granted = await androidPlugin
           ?.requestExactAlarmsPermission()
           .timeout(const Duration(milliseconds: 1500));
+      if (granted != null) {
+        _exactAlarmAllowed = granted;
+      }
       return granted ?? false;
     } catch (e) {
       debugPrint('[NotificationService] Exact alarm permission fallback: $e');
+      return false;
+    }
+  }
+
+  /// Android 14+ (U) requires full-screen intent permission for alarms to wake
+  /// the device over the lock screen. Request it so the OS does not downgrade
+  /// the alarm to a silent or heads-up-only notification.
+  Future<bool> requestFullScreenIntentPermission() async {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return true;
+    try {
+      final androidPlugin = _plugin.resolvePlatformSpecificImplementation<
+          AndroidFlutterLocalNotificationsPlugin>();
+      final granted = await androidPlugin
+          ?.requestFullScreenIntentPermission()
+          .timeout(const Duration(milliseconds: 1500));
+      return granted ?? false;
+    } catch (e) {
+      debugPrint('[NotificationService] Full-screen intent permission fallback: $e');
       return false;
     }
   }
@@ -222,13 +299,9 @@ class NotificationService implements ScheduleNotifier {
     }
   }
 
-  AndroidScheduleMode? _cachedScheduleMode;
-
-  Future<AndroidScheduleMode> _preferredAndroidScheduleMode() async {
-    final cached = _cachedScheduleMode;
-    if (cached != null) return cached;
+  Future<AndroidScheduleMode> _preferredAndroidScheduleMode({bool isAlarm = false}) async {
     if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) {
-      return _cachedScheduleMode = AndroidScheduleMode.inexactAllowWhileIdle;
+      return AndroidScheduleMode.inexactAllowWhileIdle;
     }
     try {
       final androidPlugin = _plugin.resolvePlatformSpecificImplementation<
@@ -236,12 +309,22 @@ class NotificationService implements ScheduleNotifier {
       final allowed = await androidPlugin
           ?.canScheduleExactNotifications()
           .timeout(const Duration(milliseconds: 1500));
-      return _cachedScheduleMode = (allowed ?? false)
-          ? AndroidScheduleMode.exactAllowWhileIdle
-          : AndroidScheduleMode.inexactAllowWhileIdle;
+      if (allowed != null) {
+        _exactAlarmAllowed = allowed;
+      }
     } catch (e) {
       debugPrint('[NotificationService] Exact-alarm capability check fallback: $e');
-      return _cachedScheduleMode = AndroidScheduleMode.inexactAllowWhileIdle;
+    }
+
+    final isExact = _exactAlarmAllowed ?? false;
+    if (isAlarm) {
+      return isExact
+          ? AndroidScheduleMode.alarmClock
+          : AndroidScheduleMode.inexactAllowWhileIdle;
+    } else {
+      return isExact
+          ? AndroidScheduleMode.exactAllowWhileIdle
+          : AndroidScheduleMode.inexactAllowWhileIdle;
     }
   }
 
@@ -265,25 +348,37 @@ class NotificationService implements ScheduleNotifier {
     try {
       _ensureTimeZoneData();
       final scheduledTz = tz.TZDateTime.from(scheduledAt, tz.local);
-      final scheduleMode = await _preferredAndroidScheduleMode();
+      final scheduleMode = await _preferredAndroidScheduleMode(isAlarm: isAlarm);
       final payload = jsonEncode({
         'type': isAlarm ? 'deadline_alarm' : 'scheduled_event',
         'scheduled_event_id': id,
         'requires_alarm': isAlarm,
+        'title': title,
+        'body': body,
         if (emailId != null) 'email_id': emailId,
       });
       final androidDetails = isAlarm
-          ? const AndroidNotificationDetails(
-              channelUrgentId,
-              channelUrgentName,
-              channelDescription: channelUrgentDesc,
+          ? AndroidNotificationDetails(
+              channelAlarmsId,
+              channelAlarmsName,
+              channelDescription: channelAlarmsDesc,
               importance: Importance.max,
               priority: Priority.max,
+              ticker: '⏰ ALARM: $title',
               icon: '@mipmap/ic_launcher',
-              color: Color(0xFFFF5252),
+              color: const Color(0xFFFF5252),
               category: AndroidNotificationCategory.alarm,
+              audioAttributesUsage: AudioAttributesUsage.alarm,
+              sound: alarmSound,
               enableVibration: true,
+              vibrationPattern: alarmVibrationPattern,
               playSound: true,
+              ongoing: true,
+              autoCancel: false,
+              additionalFlags: alarmInsistentFlag,
+              fullScreenIntent: true,
+              visibility: NotificationVisibility.public,
+              actions: alarmActions,
             )
           : const AndroidNotificationDetails(
               channelRemindersId,
@@ -294,22 +389,32 @@ class NotificationService implements ScheduleNotifier {
               icon: '@mipmap/ic_launcher',
               color: Color(0xFFE8C170),
               category: AndroidNotificationCategory.reminder,
+              enableVibration: true,
+              playSound: true,
             );
       await _plugin.zonedSchedule(
         _reminderNotificationIdBase + id,
-        title,
+        isAlarm ? '⏰ ALARM: $title' : title,
         body,
         scheduledTz,
         NotificationDetails(
           android: androidDetails,
           iOS: const DarwinNotificationDetails(
-              presentAlert: true, presentBadge: true, presentSound: true),
+            presentAlert: true,
+            presentBadge: true,
+            presentSound: true,
+            interruptionLevel: InterruptionLevel.timeSensitive,
+          ),
           macOS: const DarwinNotificationDetails(
-              presentAlert: true, presentBadge: true, presentSound: true),
+            presentAlert: true,
+            presentBadge: true,
+            presentSound: true,
+          ),
         ),
         payload: payload,
         androidScheduleMode: scheduleMode,
-        uiLocalNotificationDateInterpretation: UILocalNotificationDateInterpretation.absoluteTime,
+        uiLocalNotificationDateInterpretation:
+            UILocalNotificationDateInterpretation.absoluteTime,
       );
     } catch (e) {
       debugPrint('[NotificationService] Event scheduling fallback (headless/mock): $e');
@@ -322,6 +427,73 @@ class NotificationService implements ScheduleNotifier {
       await _plugin.cancel(_reminderNotificationIdBase + id);
     } catch (e) {
       debugPrint('[NotificationService] Event cancel fallback: $e');
+    }
+  }
+
+  /// Present an immediate insistent alarm when triggered while the app is in
+  /// the foreground, so the device plays the looping alarm ringtone and pulses
+  /// with vibration while AlarmDialog is shown.
+  Future<void> showForegroundAlarm({
+    required int id,
+    required String title,
+    required String body,
+    String? emailId,
+  }) async {
+    final notificationId = _reminderNotificationIdBase + id;
+    final payload = jsonEncode({
+      'type': 'deadline_alarm',
+      'scheduled_event_id': id,
+      'requires_alarm': true,
+      'title': title,
+      'body': body,
+      if (emailId != null) 'email_id': emailId,
+    });
+    final androidDetails = AndroidNotificationDetails(
+      channelAlarmsId,
+      channelAlarmsName,
+      channelDescription: channelAlarmsDesc,
+      importance: Importance.max,
+      priority: Priority.max,
+      ticker: '⏰ ALARM: $title',
+      icon: '@mipmap/ic_launcher',
+      color: const Color(0xFFFF5252),
+      category: AndroidNotificationCategory.alarm,
+      audioAttributesUsage: AudioAttributesUsage.alarm,
+      sound: alarmSound,
+      enableVibration: true,
+      vibrationPattern: alarmVibrationPattern,
+      playSound: true,
+      ongoing: true,
+      autoCancel: false,
+      additionalFlags: alarmInsistentFlag,
+      fullScreenIntent: true,
+      visibility: NotificationVisibility.public,
+      actions: alarmActions,
+    );
+
+    try {
+      await _plugin.show(
+        notificationId,
+        '⏰ ALARM: $title',
+        body,
+        NotificationDetails(
+          android: androidDetails,
+          iOS: const DarwinNotificationDetails(
+            presentAlert: true,
+            presentBadge: true,
+            presentSound: true,
+            interruptionLevel: InterruptionLevel.timeSensitive,
+          ),
+          macOS: const DarwinNotificationDetails(
+            presentAlert: true,
+            presentBadge: true,
+            presentSound: true,
+          ),
+        ),
+        payload: payload,
+      );
+    } catch (e) {
+      debugPrint('[NotificationService] showForegroundAlarm fallback: $e');
     }
   }
 
@@ -406,6 +578,19 @@ class NotificationService implements ScheduleNotifier {
       category: isUrgentOrAlarm
           ? AndroidNotificationCategory.alarm
           : (isReminder ? AndroidNotificationCategory.reminder : AndroidNotificationCategory.email),
+      enableVibration: true,
+      vibrationPattern: isUrgentOrAlarm ? alarmVibrationPattern : null,
+      playSound: true,
+      sound: isUrgentOrAlarm ? alarmSound : null,
+      ongoing: isUrgentOrAlarm,
+      autoCancel: !isUrgentOrAlarm,
+      additionalFlags: isUrgentOrAlarm ? alarmInsistentFlag : null,
+      audioAttributesUsage: isUrgentOrAlarm
+          ? AudioAttributesUsage.alarm
+          : AudioAttributesUsage.notification,
+      fullScreenIntent: isUrgentOrAlarm,
+      visibility: NotificationVisibility.public,
+      actions: isUrgentOrAlarm ? alarmActions : null,
     );
 
     const darwinDetails = DarwinNotificationDetails(
@@ -478,14 +663,34 @@ class NotificationService implements ScheduleNotifier {
         importance: isUrgent ? Importance.max : Importance.defaultImportance,
         priority: isUrgent ? Priority.max : Priority.defaultPriority,
         icon: '@mipmap/ic_launcher',
+        enableVibration: true,
+        vibrationPattern: isUrgent ? alarmVibrationPattern : null,
+        playSound: true,
+        sound: isUrgent ? alarmSound : null,
+        ongoing: isUrgent,
+        autoCancel: !isUrgent,
+        additionalFlags: isUrgent ? alarmInsistentFlag : null,
+        audioAttributesUsage: isUrgent
+            ? AudioAttributesUsage.alarm
+            : AudioAttributesUsage.notification,
+        fullScreenIntent: isUrgent,
+        visibility: NotificationVisibility.public,
+        actions: isUrgent ? alarmActions : null,
       ),
-      iOS: const DarwinNotificationDetails(presentAlert: true, presentBadge: true, presentSound: true),
+      iOS: DarwinNotificationDetails(
+        presentAlert: true,
+        presentBadge: true,
+        presentSound: true,
+        interruptionLevel: isUrgent
+            ? InterruptionLevel.timeSensitive
+            : InterruptionLevel.active,
+      ),
     );
 
     try {
       await _plugin.show(
         int.tryParse(notificationId) ?? notificationId.hashCode.abs(),
-        title,
+        isUrgent ? '⏰ ALARM: $title' : title,
         body,
         details,
         payload: jsonEncode({
@@ -514,14 +719,18 @@ class NotificationService implements ScheduleNotifier {
 
   void _handleNotificationResponse(NotificationResponse response) {
     final payload = response.payload;
+    final actionId = response.actionId;
     if (payload != null && payload.isNotEmpty) {
       try {
         final map = jsonDecode(payload) as Map<String, dynamic>;
+        if (actionId != null) {
+          map['action_id'] = actionId;
+        }
         final emailId = map['email_id'] as String?;
         _onNotificationTap?.call(emailId, map);
       } catch (e) {
         debugPrint('[NotificationService] Error decoding notification payload: $e');
-        _onNotificationTap?.call(null, {'raw': payload});
+        _onNotificationTap?.call(null, {'raw': payload, if (actionId != null) 'action_id': actionId});
       }
     }
   }

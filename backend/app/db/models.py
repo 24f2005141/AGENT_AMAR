@@ -343,8 +343,14 @@ class EmailRecord(Base):
 
     @property
     def next_deadline_at(self) -> datetime | None:
-        """Earliest concrete deadline datetime across this email's deadlines."""
-        dts = [d.deadline_datetime for d in self.deadlines if d.deadline_datetime is not None]
+        """Earliest concrete active deadline datetime across this email's deadlines."""
+        if self.deadline_is_past:
+            return None
+        dts = [
+            d.deadline_datetime
+            for d in self.deadlines
+            if d.deadline_datetime is not None and not d.is_past
+        ]
         return min(dts) if dts else None
 
 

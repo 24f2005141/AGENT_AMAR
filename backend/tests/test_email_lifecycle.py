@@ -26,6 +26,7 @@ from tests.persistence_helpers import (
     internship_email,
     promo_email,
 )
+from tests.triage_helpers import make_email
 
 client = TestClient(app)
 
@@ -208,3 +209,54 @@ def test_clear_acknowledged_makes_no_gmail_call(seeded):
     # the autouse _gmail_offline_by_default fixture would make any real Gmail
     # call fail loudly; a clean 200 proves the endpoint is DB-only.
     assert client.post("/api/v1/emails/clear-acknowledged").status_code == 200
+
+
+# --- Clear Expired Deadlines / Timeline Mails (Even If Unread) -------
+
+def test_clear_expired_deadlines_resolves_past_deadlines_even_if_unread():
+    with db_session.db_session() as db:
+        svc = PersistenceService(db, user_pk=default_user_pk(db))
+        # 1. Email with a past deadline, unread
+        past_mail = internship_email("gmail_past_deadline")
+        # Process with now after the deadline (deadline was Sept 5, 2026)
+        out_past = decision_for(past_mail, now=datetime(2026, 9, 10, tzinfo=timezone.utc))
+        svc.persist_decision(past_mail, out_past)
+
+        # 2. Email with a future deadline, unread
+        future_mail = make_email(
+            sender="placement@college.edu",
+            subject="Future Internship 2030",
+            body="Apply via the form https://forms.gle/x by 5 September 2030, 6:00 PM.",
+        ).model_copy(update={"email_id": "gmail_future_deadline", "thread_id": "gmail_future_deadline_t"})
+        out_future = decision_for(future_mail, now=datetime(2026, 8, 1, tzinfo=timezone.utc))
+        svc.persist_decision(future_mail, out_future)
+
+    # Both are active initially
+    active_before = _active_ids()
+    assert "gmail_past_deadline" in active_before
+    assert "gmail_future_deadline" in active_before
+
+    # Verify both are unread
+    assert _row("gmail_past_deadline").is_unread is True
+    assert _row("gmail_future_deadline").is_unread is True
+
+    # Call endpoint to clear expired deadlines
+    r = client.post("/api/v1/emails/clear-expired-deadlines?even_if_unread=true")
+    assert r.status_code == 200
+    assert r.json()["cleared"] >= 1
+
+    # The past deadline email is now resolved/completed and dropped from active feed
+    row_past = _row("gmail_past_deadline")
+    assert row_past.is_completed is True
+    assert row_past.completion_source == "user"
+    assert "gmail_past_deadline" not in _active_ids()
+
+    # The future deadline email remains active and incomplete!
+    row_future = _row("gmail_future_deadline")
+    assert row_future.is_completed is False
+    assert "gmail_future_deadline" in _active_ids()
+
+    # Calling again is idempotent (0 cleared)
+    r2 = client.post("/api/v1/emails/clear-expired-deadlines?even_if_unread=true")
+    assert r2.status_code == 200
+    assert r2.json()["cleared"] == 0

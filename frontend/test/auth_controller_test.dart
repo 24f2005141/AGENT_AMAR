@@ -351,10 +351,12 @@ void main() {
 
   // --- config / no hardcoded localhost -------------------------------
 
-  test('the OAuth callback is a custom scheme, never a localhost URL', () {
+  test('the OAuth callback is a custom scheme or Firebase domain, never a localhost URL', () {
     expect(ApiConfig.authCallbackScheme, 'agentamar');
     expect(ApiConfig.authCallbackScheme, isNot(anyOf('http', 'https')));
     expect(ApiConfig.isAuthCallback(Uri.parse('agentamar://auth/callback?code=x')), isTrue);
+    expect(ApiConfig.isAuthCallback(Uri.parse('https://agent-amar.web.app/auth/callback?code=x')), isTrue);
+    expect(ApiConfig.isAuthCallback(Uri.parse('https://my-project.firebaseapp.com/auth/callback?code=x')), isTrue);
     expect(ApiConfig.isAuthCallback(Uri.parse('http://localhost:8000/api/v1/auth/google/callback')), isFalse);
     expect(ApiConfig.isAuthCallback(Uri.parse('https://accounts.google.com/o/oauth2/x')), isFalse);
   });

@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="theme-color" content="#0F1E2C">
+  <title>AGENT AMAR — Sign-In Redirect</title>
+  <style>
+    :root {
+      --bg-color: #0F1E2C;
+      --card-bg: #182C3F;
+      --border-color: #243D54;
+      --primary: #00D09C;
+      --primary-hover: #00B386;
+      --text-main: #F1F5F9;
+      --text-muted: #94A3B8;
+      --error-bg: #3B1C24;
+      --error-border: #7F1D1D;
+      --error-text: #FCA5A5;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      background-color: var(--bg-color);
+      color: var(--text-main);
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 1.5rem;
+    }
+
+    .card {
+      background: var(--card-bg);
+      border: 1px solid var(--border-color);
+      border-radius: 1.25rem;
+      padding: 2.5rem 2rem;
+      max-width: 26rem;
+      width: 100%;
+      text-align: center;
+      box-shadow: 0 20px 40px rgba(0, 0, 0, 0.4);
+    }
+
+    .logo-container {
+      margin-bottom: 1.5rem;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 4rem;
+      height: 4rem;
+      border-radius: 1rem;
+      background: rgba(0, 208, 156, 0.1);
+      border: 1px solid rgba(0, 208, 156, 0.25);
+    }
+
+    .logo-icon {
+      width: 2.25rem;
+      height: 2.25rem;
+      fill: var(--primary);
+    }
+
+    h1 {
+      font-size: 1.35rem;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      margin-bottom: 0.75rem;
+      color: var(--text-main);
+    }
+
+    p {
+      font-size: 0.95rem;
+      line-height: 1.5;
+      color: var(--text-muted);
+      margin-bottom: 1.75rem;
+    }
+
+    .spinner {
+      margin: 1.25rem auto 1.75rem;
+      width: 2.5rem;
+      height: 2.5rem;
+      border: 3px solid rgba(0, 208, 156, 0.2);
+      border-top-color: var(--primary);
+      border-radius: 50%;
+      animation: spin 0.8s linear infinite;
+    }
+
+    @keyframes spin {
+      to { transform: rotate(360deg); }
+    }
+
+    .btn {
+      display: inline-block;
+      width: 100%;
+      padding: 0.9rem 1.5rem;
+      font-size: 1rem;
+      font-weight: 600;
+      text-decoration: none;
+      border-radius: 0.75rem;
+      background: var(--primary);
+      color: #0B1723;
+      border: none;
+      cursor: pointer;
+      transition: all 0.2s ease;
+      box-shadow: 0 4px 14px rgba(0, 208, 156, 0.35);
+    }
+
+    .btn:hover, .btn:active {
+      background: var(--primary-hover);
+      transform: translateY(-1px);
+      box-shadow: 0 6px 18px rgba(0, 208, 156, 0.45);
+    }
+
+    .error-box {
+      display: none;
+      background: var(--error-bg);
+      border: 1px solid var(--error-border);
+      color: var(--error-text);
+      padding: 1rem;
+      border-radius: 0.75rem;
+      font-size: 0.9rem;
+      margin-bottom: 1.5rem;
+      text-align: left;
+    }
+
+    .hidden {
+      display: none !important;
+    }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <div class="logo-container">
+      <svg class="logo-icon" viewBox="0 0 24 24">
+        <path d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5"/>
+      </svg>
+    </div>
+
+    <h1 id="title">Returning to AGENT AMAR</h1>
+    <p id="status-text">Completing your Google sign-in and redirecting back to the app...</p>
+
+    <div id="error-container" class="error-box">
+      <strong id="error-title">Sign-in Error</strong>
+      <div id="error-detail" style="margin-top: 0.35rem;"></div>
+    </div>
+
+    <div id="spinner" class="spinner"></div>
+
+    <a id="action-btn" href="#" class="btn hidden">Open AGENT AMAR</a>
+  </div>
+
+  <script>
+    (function () {
+      const urlParams = new URLSearchParams(window.location.search);
+      const code = urlParams.get('code');
+      const state = urlParams.get('state');
+      const error = urlParams.get('error');
+      const errorDesc = urlParams.get('error_description');
+
+      const titleEl = document.getElementById('title');
+      const statusEl = document.getElementById('status-text');
+      const spinnerEl = document.getElementById('spinner');
+      const btnEl = document.getElementById('action-btn');
+      const errorBoxEl = document.getElementById('error-container');
+      const errorTitleEl = document.getElementById('error-title');
+      const errorDetailEl = document.getElementById('error-detail');
+
+      if (error) {
+        spinnerEl.classList.add('hidden');
+        titleEl.textContent = 'Sign-in Cancelled or Failed';
+        statusEl.textContent = 'Google did not complete authentication.';
+        errorBoxEl.style.display = 'block';
+        errorTitleEl.textContent = error === 'access_denied' ? 'Access Denied' : 'Error: ' + error;
+        errorDetailEl.textContent = errorDesc || 'You can return to AGENT AMAR to try again.';
+        
+        const returnUrl = 'agentamar://auth/callback?error=' + encodeURIComponent(error);
+        btnEl.href = returnUrl;
+        btnEl.textContent = 'Return to AGENT AMAR';
+        btnEl.classList.remove('hidden');
+        return;
+      }
+
+      if (!code) {
+        spinnerEl.classList.add('hidden');
+        titleEl.textContent = 'Missing Authorization Code';
+        statusEl.textContent = 'No sign-in code was provided by Google.';
+        errorBoxEl.style.display = 'block';
+        errorTitleEl.textContent = 'Invalid Callback';
+        errorDetailEl.textContent = 'The callback URL was missing the required authorization parameters.';
+        
+        btnEl.href = 'agentamar://auth/callback?error=missing_code';
+        btnEl.textContent = 'Return to AGENT AMAR';
+        btnEl.classList.remove('hidden');
+        return;
+      }
+
+      // Build the app deep link with code and state
+      let appDeepLink = 'agentamar://auth/callback?code=' + encodeURIComponent(code);
+      if (state) {
+        appDeepLink += '&state=' + encodeURIComponent(state);
+      }
+
+      btnEl.href = appDeepLink;
+
+      // Attempt immediate bounce into the Flutter application
+      try {
+        window.location.replace(appDeepLink);
+      } catch (e) {
+        window.location.href = appDeepLink;
+      }
+
+      // If the browser does not automatically switch (or requires user action),
+      // reveal the action button after a brief delay.
+      setTimeout(function () {
+        spinnerEl.classList.add('hidden');
+        statusEl.textContent = "If AGENT AMAR didn't open automatically, tap below:";
+        btnEl.classList.remove('hidden');
+      }, 900);
+    })();
+  </script>
+</body>
+</html>
