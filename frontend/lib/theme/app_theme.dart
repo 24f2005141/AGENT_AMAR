@@ -2,20 +2,23 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 class AppColors {
+  static Color tintedSurface(Color accent) =>
+      Color.alphaBlend(accent.withValues(alpha: 0.12), surface);
+
   // Brand Palette
-  static const Color primaryNavy = Color(0xFF1B3C53);
-  static const Color secondarySurface = Color(0xFF234C6A);
-  static const Color mutedSlate = Color(0xFF456882);
-  static const Color warmBeige = Color(0xFFD2C1B6);
-  static const Color warmBeigeLight = Color(0xFFEADBCE);
+  static const Color primaryNavy = Color(0xFF26223A);
+  static const Color secondarySurface = Color(0xFF302A45);
+  static const Color mutedSlate = Color(0xFF544B69);
+  static const Color warmBeige = Color(0xFFD8CCFF);
+  static const Color warmBeigeLight = Color(0xFFEEE7FF);
   
   // Background & Surfaces
-  static const Color background = Color(0xFF090E14);
-  static const Color surface = Color(0xFF11202D);
-  static const Color surfaceCard = Color(0xFF162C3F);
-  static const Color surfaceElevated = Color(0xFF203C54);
-  static const Color border = Color(0x73456882);
-  static const Color borderLight = Color(0x33456882);
+  static const Color background = Color(0xFF111019);
+  static const Color surface = Color(0xFF181722);
+  static const Color surfaceCard = Color(0xFF1E1C2B);
+  static const Color surfaceElevated = Color(0xFF282537);
+  static const Color border = Color(0x7463597A);
+  static const Color borderLight = Color(0x4463597A);
   static const Color borderHighlight = Color(0x2BFFFFFF);
 
   // Status & Priority Colors
@@ -30,39 +33,39 @@ class AppColors {
   static const Color electricCyan = Color(0xFF00E5FF);
   static const Color electricViolet = Color(0xFF8B5CF6);
   static const Color neonAmber = Color(0xFFF59E0B);
-  static const Color accentGlow = Color(0x26D2C1B6);
+  static const Color accentGlow = Color(0x26D8CCFF);
   static const Color criticalGlow = Color(0x33FF5C5C);
 
   // Text Colors
-  static const Color textPrimary = Color(0xFFF0F4F8);
-  static const Color textSecondary = Color(0xFF9CB3C9);
-  static const Color textMuted = Color(0xFF6B889F);
-  static const Color textDark = Color(0xFF090E14);
+  static const Color textPrimary = Color(0xFFF7F4FC);
+  static const Color textSecondary = Color(0xFFC1B9D0);
+  static const Color textMuted = Color(0xFFA298B3);
+  static const Color textDark = Color(0xFF111019);
 }
 
 class AppGradients {
   static const LinearGradient card = LinearGradient(
     begin: Alignment.topLeft,
     end: Alignment.bottomRight,
-    colors: [Color(0xFF183247), Color(0xFF132535)],
+    colors: [Color(0xFF242136), Color(0xFF1B1927)],
   );
 
   static const LinearGradient criticalCard = LinearGradient(
     begin: Alignment.topLeft,
     end: Alignment.bottomRight,
-    colors: [Color(0xFF2B202A), Color(0xFF182A3A)],
+    colors: [Color(0xFF31202C), Color(0xFF201C29)],
   );
 
   static const LinearGradient featuredCard = LinearGradient(
     begin: Alignment.topLeft,
     end: Alignment.bottomRight,
-    colors: [Color(0xFF1E3F5A), Color(0xFF152A3C)],
+    colors: [Color(0xFF342B4F), Color(0xFF201C31)],
   );
 
   static const LinearGradient warmBeigeButton = LinearGradient(
     begin: Alignment.topLeft,
     end: Alignment.bottomRight,
-    colors: [Color(0xFFE5D7CD), Color(0xFFC7B3A3)],
+    colors: [Color(0xFFEFE7FF), Color(0xFFCBB7FC)],
   );
 
   static const LinearGradient specularBorder = LinearGradient(
@@ -72,6 +75,29 @@ class AppGradients {
   );
 }
 
+enum DeadlineUrgency {
+  imminent('Due soon', Color(0xFFFF7A85)),
+  today('Due within 24h', Color(0xFFFFD166)),
+  upcoming('Upcoming', Color(0xFF63E6B5)),
+  expired('Expired', Color(0xFFABB0C0));
+
+  const DeadlineUrgency(this.label, this.color);
+
+  final String label;
+  final Color color;
+
+  static DeadlineUrgency fromRemaining(Duration remaining) {
+    if (remaining <= Duration.zero) return expired;
+    if (remaining <= const Duration(hours: 1)) return imminent;
+    if (remaining <= const Duration(hours: 24)) return today;
+    return upcoming;
+  }
+
+  Color get surface => Color.alphaBlend(
+        color.withValues(alpha: 0.09), AppColors.surfaceCard,
+      );
+}
+
 class AppTheme {
   static ThemeData get darkTheme {
     return ThemeData(
@@ -79,6 +105,7 @@ class AppTheme {
       brightness: Brightness.dark,
       scaffoldBackgroundColor: AppColors.background,
       primaryColor: AppColors.warmBeige,
+      textTheme: GoogleFonts.manropeTextTheme(ThemeData.dark().textTheme),
       colorScheme: const ColorScheme.dark(
         primary: AppColors.warmBeige,
         onPrimary: AppColors.textDark,
@@ -101,15 +128,32 @@ class AppTheme {
         backgroundColor: AppColors.background,
         elevation: 0,
         centerTitle: false,
-        titleTextStyle: GoogleFonts.bricolageGrotesque(
+        titleTextStyle: GoogleFonts.spaceGrotesk(
           fontSize: 20,
           fontWeight: FontWeight.w700,
           color: AppColors.textPrimary,
         ),
         iconTheme: const IconThemeData(color: AppColors.textPrimary),
       ),
+      navigationBarTheme: NavigationBarThemeData(
+        backgroundColor: AppColors.surface,
+        surfaceTintColor: Colors.transparent,
+        indicatorColor: AppColors.warmBeige.withValues(alpha: 0.17),
+        iconTheme: WidgetStateProperty.resolveWith((states) => IconThemeData(
+          color: states.contains(WidgetState.selected)
+              ? AppColors.warmBeige
+              : AppColors.textMuted,
+        )),
+        labelTextStyle: WidgetStateProperty.resolveWith((states) => AppTheme.label(
+          fontSize: 11,
+          letterSpacing: 0,
+          color: states.contains(WidgetState.selected)
+              ? AppColors.warmBeige
+              : AppColors.textMuted,
+        )),
+      ),
       bottomNavigationBarTheme: const BottomNavigationBarThemeData(
-        backgroundColor: Color(0xF0142838),
+        backgroundColor: Color(0xF0181722),
         selectedItemColor: AppColors.warmBeige,
         unselectedItemColor: AppColors.textMuted,
         type: BottomNavigationBarType.fixed,
@@ -134,7 +178,7 @@ class AppTheme {
 
   // Typography Getters
   static TextStyle brandTitle({double fontSize = 24, FontWeight fontWeight = FontWeight.w800, Color color = AppColors.textPrimary}) {
-    return GoogleFonts.bricolageGrotesque(
+    return GoogleFonts.spaceGrotesk(
       fontSize: fontSize,
       fontWeight: fontWeight,
       color: color,
@@ -143,7 +187,7 @@ class AppTheme {
   }
 
   static TextStyle heading({double fontSize = 18, FontWeight fontWeight = FontWeight.w700, Color color = AppColors.textPrimary}) {
-    return GoogleFonts.bricolageGrotesque(
+    return GoogleFonts.spaceGrotesk(
       fontSize: fontSize,
       fontWeight: fontWeight,
       color: color,
@@ -152,7 +196,7 @@ class AppTheme {
   }
 
   static TextStyle body({double fontSize = 14, FontWeight fontWeight = FontWeight.w400, Color color = AppColors.textPrimary, double? height}) {
-    return GoogleFonts.inter(
+    return GoogleFonts.manrope(
       fontSize: fontSize,
       fontWeight: fontWeight,
       color: color,
@@ -161,7 +205,7 @@ class AppTheme {
   }
 
   static TextStyle bodyMedium({double fontSize = 13, FontWeight fontWeight = FontWeight.w500, Color color = AppColors.textSecondary}) {
-    return GoogleFonts.inter(
+    return GoogleFonts.manrope(
       fontSize: fontSize,
       fontWeight: fontWeight,
       color: color,
@@ -169,7 +213,7 @@ class AppTheme {
   }
 
   static TextStyle label({double fontSize = 11, FontWeight fontWeight = FontWeight.w600, Color color = AppColors.textSecondary, double letterSpacing = 0.5}) {
-    return GoogleFonts.inter(
+    return GoogleFonts.manrope(
       fontSize: fontSize,
       fontWeight: fontWeight,
       color: color,

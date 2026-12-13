@@ -21,14 +21,18 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from typing import Any
 
+from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from app.db.models import (
     ActionRecord,
+    ClassificationFeedback,
     DeadlineRecord,
     EmailRecord,
     NotificationRecord,
+    PendingDelivery,
     ProcessingRun,
+    ReminderRecord,
 )
 from app.core.sanitization import mask_sensitive
 from app.models.agent_output import AgentOutput
@@ -43,6 +47,7 @@ from app.repositories import (
 )
 from app.services import delivery_service
 from app.services.audit_service import audit_record, audit_record_many
+from app.services.classification_feedback_service import ClassificationFeedbackService
 from app.services.push_service import dispatch_unpushed
 
 # routing.notify already encodes User Preferences §3 (notify at HIGH+); we only
@@ -69,14 +74,13 @@ class PersistenceService:
         fd = FinalDecision.model_validate(decision_envelope.data)
         now = datetime.now(timezone.utc)
 
-        record = self.emails.get_by_email_id(fd.email_id, with_children=True)
+        record = self.emails.get_by_email_id(
+            fd.email_id, user_pk=self.user_pk, with_children=True,
+        )
         created = record is None
         if created:
             record = EmailRecord(email_id=fd.email_id, user_pk=self.user_pk)
             self.emails.add(record)
-        elif record.user_pk is None and self.user_pk is not None:
-            # adopt a legacy unowned row on first reprocess under a real user
-            record.user_pk = self.user_pk
 
         before_actions = {a.action_ref for a in record.actions}
         before_deadlines = {d.deadline_ref for d in record.deadlines}
@@ -157,8 +161,7 @@ class PersistenceService:
         # not something the user set inside AMAR).
         record.is_unread = bool(normalized.is_unread)
 
-    @staticmethod
-    def _apply_system_analysis(record: EmailRecord, fd: FinalDecision, now: datetime) -> None:
+    def _apply_system_analysis(self, record: EmailRecord, fd: FinalDecision, now: datetime) -> None:
         record.final_category = fd.final_category
         # Phase 18: the automated derivation always refreshes ``auto_primary_category``;
         # the canonical ``primary_category`` only follows it while the user has not
@@ -167,7 +170,13 @@ class PersistenceService:
         auto_primary = str(getattr(fd.primary_category, "value", fd.primary_category))
         record.auto_primary_category = auto_primary
         if getattr(record, "primary_category_source", "auto") != "user":
-            record.primary_category = auto_primary
+            learned = None
+            if self.user_pk is not None and record.user_pk == self.user_pk and fd.final_category != "SPAM":
+                learned = ClassificationFeedbackService(
+                    self.session, user_pk=self.user_pk,
+                ).learned_category(record, auto_primary)
+            record.primary_category = learned or auto_primary
+            record.primary_category_source = "learned" if learned else "auto"
         record.category_confidence = fd.category_confidence
         record.priority_level = str(fd.priority_level)
         record.priority_score = int(fd.priority_score)
@@ -286,10 +295,12 @@ class PersistenceService:
             self.session.flush()
         if self.notifications.exists_for(record.id, "new_priority_email"):
             return
-        self.notifications.create_pending(
-            record.id,
-            "new_priority_email",
-            reminder_level="NORMAL",  # the base rung of the Phase 10 escalation ladder
+        level = _initial_alert_level(fd)
+        self.notifications.create(
+            email_pk=record.id,
+            notification_type="new_priority_email",
+            reminder_level=level,
+            severity=level,
             detail=f"{fd.final_category} / {fd.priority_level} (score {fd.priority_score})",
         )
 
@@ -412,6 +423,19 @@ class PersistenceService:
         self.session.commit()
         self.session.refresh(record)
         return record
+
+    def reset_mail(self) -> int:
+        """Remove this account's Sorted mail and derived state, retaining Gmail sync state."""
+        if self.user_pk is None:
+            raise ValueError("Mail reset requires an authenticated account")
+        owned_ids = select(EmailRecord.id).where(EmailRecord.user_pk == self.user_pk)
+        for model in (NotificationRecord, ReminderRecord, ClassificationFeedback,
+                      ActionRecord, DeadlineRecord, ProcessingRun):
+            self.session.execute(delete(model).where(model.email_pk.in_(owned_ids)))
+        result = self.session.execute(delete(EmailRecord).where(EmailRecord.user_pk == self.user_pk))
+        self.session.execute(delete(PendingDelivery).where(PendingDelivery.user_pk == self.user_pk))
+        self.session.commit()
+        return result.rowcount
 
     def clear_acknowledged(self) -> int:
         """Bulk-acknowledge every *active, non-actionable* email for this user.
@@ -577,3 +601,12 @@ def _parse_iso(value: str | None) -> datetime | None:
     except ValueError:
         return None
     return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
+
+
+def _initial_alert_level(fd: FinalDecision) -> str:
+    """Set the mail notification severity. Deadline alarms are timed separately."""
+    priority = str(getattr(fd.priority_level, "value", fd.priority_level)).upper()
+    proximity = str(getattr(fd.proximity_bucket, "value", fd.proximity_bucket)).upper()
+    if priority in {"URGENT", "CRITICAL"} or proximity in {"OVERDUE", "WITHIN_1H"}:
+        return "URGENT"
+    return "NORMAL"

@@ -11,11 +11,12 @@ from app.services.deadline_monitor_service import DeadlineMonitorService
 from app.services.persistence_service import PersistenceService
 from app.services.reminder_service import ReminderService, ReminderValidationError
 from tests.monitor_helpers import NOW, make_monitored, persist_internship
+from tests.persistence_helpers import default_user_pk
 
 
 @pytest.fixture
 def reminders(db):
-    return ReminderService(db)
+    return ReminderService(db, user_pk=default_user_pk(db))
 
 
 @pytest.fixture
@@ -101,7 +102,7 @@ def test_completed_action_skips_the_reminder(db, reminders, monitor):
     rec = persist_internship(db)
     ref = rec.actions[0].action_ref
     reminders.create(rec.email_id, NOW + timedelta(hours=2), action_ref=ref, now=NOW)
-    PersistenceService(db).set_action_status(rec.email_id, ref, "COMPLETED")
+    PersistenceService(db, user_pk=rec.user_pk).set_action_status(rec.email_id, ref, "COMPLETED")
     monitor.run_deadline_check(NOW + timedelta(hours=3))
     assert _user_reminders(db, rec.id) == []
     assert ReminderRepository(db).list_by_email(rec.id)[0].status == "SKIPPED"

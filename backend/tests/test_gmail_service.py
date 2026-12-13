@@ -85,3 +85,8 @@ def test_api_403_maps_to_not_connected():
 def test_get_profile_email():
     svc = GmailService(service=FakeGmailResource(email="me@gmail.com"))
     assert svc.get_profile_email() == "me@gmail.com"
+
+
+def test_get_profile_returns_history_id_and_email():
+    svc = GmailService(service=FakeGmailResource(history_id="777", email="me@gmail.com"))
+    assert svc.get_profile() == ("777", "me@gmail.com")

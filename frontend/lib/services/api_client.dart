@@ -1,7 +1,9 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:http/http.dart' as http;
+import 'package:http/io_client.dart';
 import '../config/api_config.dart';
 import 'api_error.dart';
 
@@ -35,7 +37,13 @@ class ApiClient {
     this.tokenProvider,
     this.onUnauthorized,
     this.onAuthorized,
-  }) : _client = client ?? http.Client();
+  }) : _client = client ?? _createDefaultClient();
+
+  static http.Client _createDefaultClient() {
+    if (kIsWeb) return http.Client();
+    final io = HttpClient()..connectionTimeout = ApiConfig.connectTimeout;
+    return IOClient(io);
+  }
 
   Uri _buildUri(String path, [Map<String, dynamic>? queryParameters]) {
     final base = ApiConfig.baseUrl.endsWith('/')
@@ -71,15 +79,14 @@ class ApiClient {
     return headers;
   }
 
-  Future<dynamic> get(
-    String path, {
-    Map<String, dynamic>? queryParameters,
+  Future<dynamic> _execute(
+    Future<http.Response> Function() invoke, {
+    Duration? timeout,
   }) async {
-    final uri = _buildUri(path, queryParameters);
     try {
-      final response = await _client
-          .get(uri, headers: _headers())
-          .timeout(ApiConfig.receiveTimeout);
+      final response = await invoke().timeout(
+        timeout ?? ApiConfig.receiveTimeout,
+      );
       return _handleResponse(response);
     } on SocketException catch (e) {
       throw ApiException.networkError(e);
@@ -88,6 +95,18 @@ class ApiClient {
     } on http.ClientException catch (e) {
       throw ApiException.networkError(e);
     }
+  }
+
+  Future<dynamic> get(
+    String path, {
+    Map<String, dynamic>? queryParameters,
+    Duration? timeout,
+  }) async {
+    final uri = _buildUri(path, queryParameters);
+    return _execute(
+      () => _client.get(uri, headers: _headers()),
+      timeout: timeout,
+    );
   }
 
   Future<dynamic> post(
@@ -97,80 +116,51 @@ class ApiClient {
     Duration? timeout,
   }) async {
     final uri = _buildUri(path, queryParameters);
-    try {
-      final encodedBody = body != null ? jsonEncode(body) : null;
-      final response = await _client
-          .post(uri, headers: _headers(), body: encodedBody)
-          .timeout(timeout ?? ApiConfig.receiveTimeout);
-      return _handleResponse(response);
-    } on SocketException catch (e) {
-      throw ApiException.networkError(e);
-    } on TimeoutException {
-      throw ApiException.timeout();
-    } on http.ClientException catch (e) {
-      throw ApiException.networkError(e);
-    }
+    final encodedBody = body != null ? jsonEncode(body) : null;
+    return _execute(
+      () => _client.post(uri, headers: _headers(), body: encodedBody),
+      timeout: timeout,
+    );
   }
 
   Future<dynamic> patch(
     String path, {
     dynamic body,
     Map<String, dynamic>? queryParameters,
+    Duration? timeout,
   }) async {
     final uri = _buildUri(path, queryParameters);
-    try {
-      final encodedBody = body != null ? jsonEncode(body) : null;
-      final response = await _client
-          .patch(uri, headers: _headers(), body: encodedBody)
-          .timeout(ApiConfig.receiveTimeout);
-      return _handleResponse(response);
-    } on SocketException catch (e) {
-      throw ApiException.networkError(e);
-    } on TimeoutException {
-      throw ApiException.timeout();
-    } on http.ClientException catch (e) {
-      throw ApiException.networkError(e);
-    }
+    final encodedBody = body != null ? jsonEncode(body) : null;
+    return _execute(
+      () => _client.patch(uri, headers: _headers(), body: encodedBody),
+      timeout: timeout,
+    );
   }
 
   Future<dynamic> put(
     String path, {
     dynamic body,
     Map<String, dynamic>? queryParameters,
+    Duration? timeout,
   }) async {
     final uri = _buildUri(path, queryParameters);
-    try {
-      final encodedBody = body != null ? jsonEncode(body) : null;
-      final response = await _client
-          .put(uri, headers: _headers(), body: encodedBody)
-          .timeout(ApiConfig.receiveTimeout);
-      return _handleResponse(response);
-    } on SocketException catch (e) {
-      throw ApiException.networkError(e);
-    } on TimeoutException {
-      throw ApiException.timeout();
-    } on http.ClientException catch (e) {
-      throw ApiException.networkError(e);
-    }
+    final encodedBody = body != null ? jsonEncode(body) : null;
+    return _execute(
+      () => _client.put(uri, headers: _headers(), body: encodedBody),
+      timeout: timeout,
+    );
   }
 
   Future<dynamic> delete(
     String path, {
     Map<String, dynamic>? queryParameters,
+    Duration? timeout,
   }) async {
     final uri = _buildUri(path, queryParameters);
-    try {
-      final response = await _client
-          .delete(uri, headers: _headers())
-          .timeout(ApiConfig.receiveTimeout);
-      return _handleResponse(response);
-    } on SocketException catch (e) {
-      throw ApiException.networkError(e);
-    } on TimeoutException {
-      throw ApiException.timeout();
-    } on http.ClientException catch (e) {
-      throw ApiException.networkError(e);
-    }
+    return _execute(
+      () => _client.delete(uri, headers: _headers()),
+      timeout: timeout,
+    );
   }
 
   dynamic _handleResponse(http.Response response) {

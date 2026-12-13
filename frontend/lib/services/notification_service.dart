@@ -57,6 +57,8 @@ class NotificationService implements ScheduleNotifier {
 
   static const AndroidNotificationSound alarmSound =
       UriAndroidNotificationSound('content://settings/system/alarm_alert');
+  static const AndroidNotificationSound deadlineCallSound =
+      UriAndroidNotificationSound('content://settings/system/ringtone');
 
   static final Int64List alarmVibrationPattern =
       Int64List.fromList([0, 1000, 500, 1000, 500, 1000, 500, 1000]);
@@ -64,6 +66,36 @@ class NotificationService implements ScheduleNotifier {
   /// Notification.FLAG_INSISTENT (4): loops the alarm audio continuously until
   /// the notification is explicitly dismissed or acknowledged.
   static final Int32List alarmInsistentFlag = Int32List.fromList([4]);
+
+  static bool isLiveDeadlineCall(Map<String, dynamic> data) {
+    final deadline = DateTime.tryParse(data['deadline_call_until']?.toString() ?? '');
+    return data['type'] == 'deadline_escalation' &&
+        data['requires_alarm']?.toString() == 'true' &&
+        deadline != null && deadline.isAfter(DateTime.now());
+  }
+
+  Future<void> stopDeadlineCall(String? id) async {
+    final notificationId = int.tryParse(id ?? '');
+    if (notificationId == null || kIsWeb) return;
+    try {
+      await _plugin.cancel(notificationId);
+    } catch (e) {
+      debugPrint('[NotificationService] Deadline call cancellation failed: $e');
+    }
+  }
+
+  Future<void> clearMailNotifications() async {
+    for (final id in _deliveredNotificationIds.toList()) {
+      await stopDeadlineCall(id);
+    }
+    _deliveredNotificationIds.clear();
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.remove(_prefsKey);
+    } catch (e) {
+      debugPrint('[NotificationService] Mail notification reset failed: $e');
+    }
+  }
 
   static const List<AndroidNotificationAction> alarmActions = [
     AndroidNotificationAction(
@@ -582,15 +614,11 @@ class NotificationService implements ScheduleNotifier {
       vibrationPattern: isUrgentOrAlarm ? alarmVibrationPattern : null,
       playSound: true,
       sound: isUrgentOrAlarm ? alarmSound : null,
-      ongoing: isUrgentOrAlarm,
-      autoCancel: !isUrgentOrAlarm,
-      additionalFlags: isUrgentOrAlarm ? alarmInsistentFlag : null,
+      autoCancel: true,
       audioAttributesUsage: isUrgentOrAlarm
           ? AudioAttributesUsage.alarm
           : AudioAttributesUsage.notification,
-      fullScreenIntent: isUrgentOrAlarm,
       visibility: NotificationVisibility.public,
-      actions: isUrgentOrAlarm ? alarmActions : null,
     );
 
     const darwinDetails = DarwinNotificationDetails(
@@ -638,44 +666,52 @@ class NotificationService implements ScheduleNotifier {
     required String body,
     required Map<String, dynamic> data,
   }) async {
+    final isCall = isLiveDeadlineCall(data);
+    if (data.containsKey('deadline_call_until') && !isCall) return;
     final notificationId =
         data['notification_id']?.toString() ?? DateTime.now().millisecondsSinceEpoch.toString();
     if (isDelivered(notificationId)) return;
 
     final requiresAlarm = data['requires_alarm']?.toString() == 'true';
     final severity = (data['severity']?.toString() ?? 'NORMAL').toUpperCase();
-    final channelId = requiresAlarm || severity == 'ALARM' || severity == 'URGENT'
-        ? channelUrgentId
-        : (data['type']?.toString() == 'user_reminder' || severity == 'REMINDER'
-            ? channelRemindersId
-            : channelGeneralId);
-    final isUrgent = channelId == channelUrgentId;
+    final (channelId, channelName, channelDescription) = switch (data['type']) {
+      _ when isCall => ('agent_amar_deadline_calls', 'Sorted Deadline Calls',
+          'Ringing alerts for approaching deadlines on unseen email'),
+      _ when requiresAlarm || severity == 'ALARM' || severity == 'URGENT' =>
+        (channelUrgentId, channelUrgentName, channelUrgentDesc),
+      'user_reminder' => (channelRemindersId, channelRemindersName, channelRemindersDesc),
+      _ when severity == 'REMINDER' => (channelRemindersId, channelRemindersName, channelRemindersDesc),
+      _ => (channelGeneralId, channelGeneralName, channelGeneralDesc),
+    };
+    final isUrgent = isCall || channelId == channelUrgentId;
 
     final details = NotificationDetails(
       android: AndroidNotificationDetails(
         channelId,
-        isUrgent
-            ? channelUrgentName
-            : (channelId == channelRemindersId ? channelRemindersName : channelGeneralName),
-        channelDescription: isUrgent
-            ? channelUrgentDesc
-            : (channelId == channelRemindersId ? channelRemindersDesc : channelGeneralDesc),
+        channelName,
+        channelDescription: channelDescription,
         importance: isUrgent ? Importance.max : Importance.defaultImportance,
         priority: isUrgent ? Priority.max : Priority.defaultPriority,
         icon: '@mipmap/ic_launcher',
         enableVibration: true,
         vibrationPattern: isUrgent ? alarmVibrationPattern : null,
         playSound: true,
-        sound: isUrgent ? alarmSound : null,
-        ongoing: isUrgent,
-        autoCancel: !isUrgent,
-        additionalFlags: isUrgent ? alarmInsistentFlag : null,
-        audioAttributesUsage: isUrgent
-            ? AudioAttributesUsage.alarm
-            : AudioAttributesUsage.notification,
-        fullScreenIntent: isUrgent,
+        sound: isCall ? deadlineCallSound : (isUrgent ? alarmSound : null),
+        ongoing: isCall,
+        autoCancel: !isCall,
+        additionalFlags: isCall ? alarmInsistentFlag : null,
+        audioAttributesUsage: isCall ? AudioAttributesUsage.notificationRingtone
+            : (isUrgent ? AudioAttributesUsage.alarm : AudioAttributesUsage.notification),
+        fullScreenIntent: isCall,
+        category: isCall ? AndroidNotificationCategory.call : AndroidNotificationCategory.email,
+        timeoutAfter: isCall
+            ? DateTime.parse(data['deadline_call_until'].toString())
+                .difference(DateTime.now()).inMilliseconds.clamp(1, 60000)
+            : null,
         visibility: NotificationVisibility.public,
-        actions: isUrgent ? alarmActions : null,
+        actions: isCall ? const [AndroidNotificationAction(
+          'action_dismiss', 'Decline', cancelNotification: true, showsUserInterface: true,
+        )] : null,
       ),
       iOS: DarwinNotificationDetails(
         presentAlert: true,
@@ -690,7 +726,9 @@ class NotificationService implements ScheduleNotifier {
     try {
       await _plugin.show(
         int.tryParse(notificationId) ?? notificationId.hashCode.abs(),
-        isUrgent ? '⏰ ALARM: $title' : title,
+        isCall ? 'Incoming deadline call' : requiresAlarm
+            ? (title.toLowerCase().contains('urgent') ? '⏰ $title' : '⏰ ALARM: $title')
+            : (isUrgent ? '🚨 $title' : title),
         body,
         details,
         payload: jsonEncode({
@@ -698,6 +736,9 @@ class NotificationService implements ScheduleNotifier {
           'email_id': data['email_id'],
           'type': data['type'],
           'requires_alarm': requiresAlarm,
+          if (isCall) 'deadline_call_until': data['deadline_call_until'],
+          if (isCall) 'title': title,
+          if (isCall) 'body': body,
         }),
       );
     } catch (e) {
@@ -743,7 +784,10 @@ class NotificationService implements ScheduleNotifier {
       if (details != null && details.didNotificationLaunchApp && details.notificationResponse != null) {
         final payload = details.notificationResponse?.payload;
         if (payload != null && payload.isNotEmpty) {
-          return jsonDecode(payload) as Map<String, dynamic>;
+          final data = jsonDecode(payload) as Map<String, dynamic>;
+          final actionId = details.notificationResponse?.actionId;
+          if (actionId != null) data['action_id'] = actionId;
+          return data;
         }
       }
     } catch (e) {

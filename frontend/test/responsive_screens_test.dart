@@ -239,7 +239,7 @@ void main() {
   });
 
   group('MainNavigationScreen adaptive layout', () {
-    testWidgets('shows BottomNavigationBar on phone and NavigationRail on tablet',
+    testWidgets('shows NavigationBar on phone and NavigationRail on tablet',
         (tester) async {
       final controller = InboxController(
         repository: MockEmailRepository(),
@@ -250,7 +250,7 @@ void main() {
         store: InMemoryAuthSessionStore(),
       );
 
-      // 1. Phone layout (< 600px)
+      // 1. Phone layout (< 720px)
       tester.view.physicalSize = const Size(390, 844);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.reset);
@@ -261,10 +261,10 @@ void main() {
       )));
       await tester.pump(const Duration(milliseconds: 50));
 
-      expect(find.byType(BottomNavigationBar), findsOneWidget);
+      expect(find.byType(NavigationBar), findsOneWidget);
       expect(find.byType(NavigationRail), findsNothing);
 
-      // 2. Tablet layout (>= 600px)
+      // 2. Tablet layout (>= 720px)
       tester.view.physicalSize = const Size(800, 1280);
       await tester.pumpWidget(_host(MainNavigationScreen(
         controller: controller,
@@ -273,7 +273,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 50));
 
       expect(find.byType(NavigationRail), findsOneWidget);
-      expect(find.byType(BottomNavigationBar), findsNothing);
+      expect(find.byType(NavigationBar), findsNothing);
 
       controller.dispose();
       auth.dispose();

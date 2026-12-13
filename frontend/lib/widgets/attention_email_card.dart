@@ -5,12 +5,14 @@ import '../models/email.dart';
 import '../theme/app_theme.dart';
 import '../theme/responsive.dart';
 import 'bouncy_tap.dart';
+import 'classification_picker_sheet.dart';
 import 'countdown_timer_view.dart';
 import 'glass_container.dart';
 import 'priority_badge.dart';
 
 class AttentionEmailCard extends StatelessWidget {
   final Email email;
+  final VoidCallback? onCorrectClassification;
   final VoidCallback onOpen;
   final VoidCallback onMarkComplete;
   final VoidCallback onRemindMe;
@@ -20,6 +22,7 @@ class AttentionEmailCard extends StatelessWidget {
   const AttentionEmailCard({
     super.key,
     required this.email,
+    this.onCorrectClassification,
     required this.onOpen,
     required this.onMarkComplete,
     required this.onRemindMe,
@@ -31,6 +34,7 @@ class AttentionEmailCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final isCritical = email.analysis.priority == PriorityLevel.critical;
     final isSnoozed = email.isSnoozed;
+    final categoryColor = primaryCategoryColor(email.primaryCategory);
 
     return BouncyTap(
       onTap: onOpen,
@@ -46,12 +50,13 @@ class AttentionEmailCard extends StatelessWidget {
             ? AppColors.critical.withValues(alpha: 0.7)
             : isFeatured
                 ? AppColors.warmBeige.withValues(alpha: 0.35)
-                : AppColors.border,
+                : categoryColor.withValues(alpha: 0.28),
         gradient: isCritical
             ? AppGradients.criticalCard
-            : isFeatured
-                ? AppGradients.featuredCard
-                : AppGradients.card,
+            : LinearGradient(colors: [
+                Color.alphaBlend(categoryColor.withValues(alpha: 0.15), AppColors.surfaceCard),
+                AppColors.surfaceCard,
+              ]),
         child: Padding(
           padding: const EdgeInsets.all(16),
           child: Column(
@@ -72,24 +77,9 @@ class AttentionEmailCard extends StatelessWidget {
                     crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
                       PriorityBadge(priority: email.analysis.priority),
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                        decoration: BoxDecoration(
-                          color: AppColors.mutedSlate.withValues(alpha: 0.2),
-                          borderRadius: BorderRadius.circular(4),
-                        ),
-                        child: ConstrainedBox(
-                          constraints: const BoxConstraints(maxWidth: 180),
-                          child: Text(
-                            email.analysis.category.toUpperCase(),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: AppTheme.mono(
-                              fontSize: 9,
-                              color: AppColors.textSecondary,
-                            ),
-                          ),
-                        ),
+                      ClassificationBadge(
+                        category: email.primaryCategory,
+                        onCorrect: onCorrectClassification,
                       ),
                     ],
                   ),

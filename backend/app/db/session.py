@@ -90,7 +90,7 @@ _ADDITIVE_COLUMNS: dict[str, dict[str, str]] = {
         "is_spam": "BOOLEAN DEFAULT 0",
     },
     "audit_events": {"user_pk": "INTEGER"},
-    "gmail_sync_state": {"user_pk": "INTEGER"},
+    "gmail_sync_state": {"user_pk": "INTEGER", "watch_expiration": "TEXT"},
     "notifications": {"pushed_at": "TEXT", "push_status": "VARCHAR(24)"},
 }
 

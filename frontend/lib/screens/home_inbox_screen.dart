@@ -1,9 +1,14 @@
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart';
+
+import '../widgets/sorted_loading_indicator.dart';
+import '../widgets/sorted_sticker.dart';
 import '../models/email.dart';
+import '../services/api_error.dart';
 import '../services/local_schedule_service.dart';
 import '../state/auth_controller.dart';
 import '../state/inbox_controller.dart';
 import '../theme/app_theme.dart';
+import '../widgets/classification_picker_sheet.dart';
 import '../theme/responsive.dart';
 import 'profile_screen.dart';
 import '../widgets/attention_email_card.dart';
@@ -15,6 +20,63 @@ import '../widgets/glass_container.dart';
 import '../widgets/reminder_bottom_sheet.dart';
 import '../widgets/snooze_bottom_sheet.dart';
 import 'email_detail_screen.dart';
+
+class _InboxOverview extends StatelessWidget {
+  final int attentionCount;
+  final int deadlineCount;
+  final ValueChanged<int>? onNavigateTab;
+
+  const _InboxOverview({
+    required this.attentionCount,
+    required this.deadlineCount,
+    required this.onNavigateTab,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      margin: const EdgeInsets.only(bottom: 20),
+      decoration: BoxDecoration(
+        gradient: AppGradients.featuredCard,
+        borderRadius: BorderRadius.circular(24),
+        border: Border.all(color: AppColors.borderHighlight),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Stack(
+        children: [
+          Padding(
+            padding: const EdgeInsets.all(20),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Expanded(child: Text('Your inbox', style: AppTheme.brandTitle(fontSize: 30))),
+                    const SortedSticker(StickerArt.inbox, size: 84),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 10,
+                  runSpacing: 10,
+                  children: [
+                    _overviewLink(Icons.check_circle_outline, '$attentionCount to review', AppColors.warmBeige, 1),                    _overviewLink(Icons.event_outlined, '$deadlineCount upcoming', DeadlineUrgency.upcoming.color, 2),                  ],
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _overviewLink(IconData icon, String label, Color color, int tab) {    final navigate = onNavigateTab;
+    return ActionChip(
+      avatar: Icon(icon, size: 17, color: color),      label: Text(label, style: AppTheme.label(letterSpacing: 0, color: color)),      onPressed: navigate == null ? null : () => navigate(tab),
+      backgroundColor: color.withValues(alpha: 0.12),      side: BorderSide(color: color.withValues(alpha: 0.35)),      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+    );
+  }
+}
 
 class HomeInboxScreen extends StatelessWidget {
   final InboxController controller;
@@ -40,6 +102,53 @@ class HomeInboxScreen extends StatelessWidget {
     }
   }
 
+  Future<void> _resetMail(BuildContext context) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Reset Sorted mail?'),
+        content: const Text(
+          'This deletes all Sorted mail, including unseen and resolved items, '
+          'along with their actions, deadlines, and classification corrections. '
+          'Gmail messages will stay in Gmail. Sorted will then check for new mail.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: AppColors.critical,
+              foregroundColor: AppColors.textDark,
+            ),
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Reset Sorted mail'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !context.mounted) return;
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      final result = await controller.resetMailAndCheck();
+      if (result == null || !messenger.mounted) return;
+      messenger.showSnackBar(SnackBar(content: Text(
+        result.checked
+            ? 'Cleared ${result.deleted} Sorted emails. New-mail check complete.'
+            : 'Cleared ${result.deleted} Sorted emails. The new-mail check is incomplete.',
+      )));
+    } on ApiException catch (error) {
+      if (!messenger.mounted) return;
+      messenger.showSnackBar(SnackBar(content: Text(error.message)));
+    } catch (_) {
+      if (!messenger.mounted) return;
+      messenger.showSnackBar(const SnackBar(
+        content: Text('Could not finish resetting Sorted mail. Try again.'),
+      ));
+    }
+  }
+
   Future<void> _clearResolved(BuildContext context) async {
     final messenger = ScaffoldMessenger.of(context);
     final expiredCount = controller.expiredDeadlineEmails.length;
@@ -100,6 +209,8 @@ class HomeInboxScreen extends StatelessWidget {
     final upcomingDeadlineList = controller.upcomingDeadlineEmails;
     final expiredDeadlineList = controller.expiredDeadlineEmails;
     final recentList = controller.emails;
+    final showInitialLoading = controller.isLoading &&
+        recentList.isEmpty && attentionList.isEmpty && deadlineList.isEmpty;
 
     // The homepage is an attention dashboard, not an inbox: when nothing needs
     // the user right now, show one clean "all caught up" state instead of a
@@ -126,7 +237,7 @@ class HomeInboxScreen extends StatelessWidget {
             Text(
               controller.connectedAccountEmail != null
                   ? controller.connectedAccountEmail!
-                  : 'Your attention, organized.',
+                  : 'Inbox overview',
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               softWrap: false,
@@ -141,6 +252,22 @@ class HomeInboxScreen extends StatelessWidget {
             icon: const Icon(Icons.playlist_add_check, color: AppColors.textSecondary),
             tooltip: 'Clear Resolved',
           ),
+          PopupMenuButton<String>(
+            tooltip: 'Inbox options',
+            enabled: !controller.isResettingMail && !controller.isRefreshing,
+            onSelected: (_) => _resetMail(context),
+            itemBuilder: (_) => const [
+              PopupMenuItem(
+                value: 'reset',
+                child: ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: Icon(Icons.delete_sweep_outlined, color: AppColors.critical),
+                  title: Text('Reset Sorted mail'),
+                ),
+              ),
+            ],
+          ),
+
           if (authController != null)
             IconButton(
               onPressed: () => _openProfile(context),
@@ -158,7 +285,7 @@ class HomeInboxScreen extends StatelessWidget {
           child: ReadableWidth(
             maxWidth: 800,
             child: ListView(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
               children: [
             // The session survives a dead link and a rejected token alike
             // (only an explicit sign-out ends it), so these banners are what
@@ -258,96 +385,41 @@ class HomeInboxScreen extends StatelessWidget {
               ),
             ],
 
-            // AMAR Attention Radar (Fast Triage Summary)
-            if (!allCaughtUp && (attentionList.isNotEmpty || deadlineList.isNotEmpty)) ...[
-              GlassContainer(
-                margin: const EdgeInsets.only(bottom: 12),
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                borderRadius: BorderRadius.circular(14),
-                gradient: AppGradients.featuredCard,
-                borderColor: AppColors.borderHighlight,
-                child: Row(
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.all(7),
-                      decoration: BoxDecoration(
-                        color: AppColors.warmBeige.withValues(alpha: 0.15),
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      child: const Icon(Icons.bolt, color: AppColors.warmBeige, size: 18),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'SORTED RADAR',
-                            style: AppTheme.label(
-                              fontSize: 10,
-                              fontWeight: FontWeight.bold,
-                              color: AppColors.warmBeige,
-                              letterSpacing: 0.8,
-                            ),
-                          ),
-                          Text(
-                            attentionList.isNotEmpty
-                                ? '${attentionList.length} action item${attentionList.length == 1 ? '' : 's'} require decision'
-                                : '${deadlineList.length} upcoming deadline${deadlineList.length == 1 ? '' : 's'} monitored',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: AppTheme.bodyMedium(fontSize: 12, color: AppColors.textPrimary),
-                          ),
-                        ],
-                      ),
-                    ),
-                    if (attentionList.isNotEmpty)
-                      BouncyTap(
-                        onTap: () => onNavigateTab?.call(1),
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
-                          decoration: BoxDecoration(
-                            color: AppColors.critical.withValues(alpha: 0.18),
-                            borderRadius: BorderRadius.circular(8),
-                            border: Border.all(color: AppColors.critical.withValues(alpha: 0.45)),
-                          ),
-                          child: Text(
-                            '${attentionList.length} URGENT',
-                            style: AppTheme.mono(fontSize: 10, color: AppColors.critical, fontWeight: FontWeight.bold),
-                          ),
-                        ),
-                      ),
-                  ],
-                ),
+            if (controller.isGmailConnected && !controller.isLoading)
+              _InboxOverview(
+                attentionCount: attentionList.length,
+                deadlineCount: upcomingDeadlineList.length,
+                onNavigateTab: onNavigateTab,
               ),
-            ],
 
             // Filter Chips Bar
             _buildFilterChips(),
             const SizedBox(height: 16),
 
+            if (showInitialLoading) _buildLoadingCard(),
             if (allCaughtUp) _buildCaughtUpState(),
 
             // SECTION 1: NEEDS ATTENTION
-            if (!allCaughtUp &&
+            if (!showInitialLoading && !allCaughtUp &&
                 (controller.currentFilter == 'all' ||
                     controller.currentFilter == 'action_required')) ...[
               _buildSectionHeader(
-                title: 'NEEDS ATTENTION',
+                title: 'Needs attention',
                 countBadge: '${attentionList.length} Tasks',
                 onSeeAll: () => onNavigateTab?.call(1),
                 badgeColor: AppColors.critical,
               ),
               const SizedBox(height: 8),
 
-              if (controller.isLoading && attentionList.isEmpty)
-                _buildLoadingCard()
-              else if (attentionList.isEmpty)
+              if (attentionList.isEmpty && !controller.isLoading)
                 _buildEmptyCard('No pending action items right now. Inbox clear!')
               else
                 ...attentionList.take(2).map(
                       (email) => AttentionEmailCard(
                         email: email,
+                        onCorrectClassification: () => correctEmailClassification(
+                          context, email, controller.submitClassificationFeedback,
+                        ),
                         isFeatured: email.isCritical,
                         onOpen: () => _openEmailDetail(context, email),
                         onMarkComplete: () => controller.markComplete(email.id),
@@ -418,80 +490,80 @@ class HomeInboxScreen extends StatelessWidget {
             ],
 
             // SECTION 2: UPCOMING DEADLINES
-            if (!allCaughtUp && controller.currentFilter == 'all') ...[
+            if (!showInitialLoading && !allCaughtUp && controller.currentFilter == 'all') ...[
               _buildSectionHeader(
-                title: 'UPCOMING DEADLINES',
+                title: 'Upcoming deadlines',
                 countBadge: '${upcomingDeadlineList.length} Upcoming',
                 onSeeAll: () => onNavigateTab?.call(2),
                 badgeColor: AppColors.warmBeige,
               ),
               const SizedBox(height: 8),
 
-              if (controller.isLoading && upcomingDeadlineList.isEmpty)
-                _buildLoadingCard()
-              else if (upcomingDeadlineList.isEmpty)
+              if (upcomingDeadlineList.isEmpty && !controller.isLoading)
                 _buildEmptyCard('No upcoming deadlines detected.')
               else
                 ...upcomingDeadlineList.take(2).map(
-                      (email) => BouncyTap(
-                        onTap: () => _openEmailDetail(context, email),
-                        scaleLowerBound: 0.985,
-                        child: GlassContainer(
-                          margin: const EdgeInsets.only(bottom: 8),
-                          padding: const EdgeInsets.all(12),
-                          borderRadius: BorderRadius.circular(14),
-                          borderColor: email.isCritical
-                              ? AppColors.critical.withValues(alpha: 0.5)
-                              : AppColors.border,
-                          gradient: email.isCritical
-                              ? AppGradients.criticalCard
-                              : AppGradients.card,
-                          enableGlow: email.isCritical,
-                          glowColor: AppColors.critical,
-                          child: Row(
-                            children: [
-                              Container(
-                                padding: const EdgeInsets.all(8),
-                                decoration: BoxDecoration(
-                                  color: AppColors.warmBeige.withValues(alpha: 0.15),
-                                  shape: BoxShape.circle,
-                                  border: Border.all(color: AppColors.warmBeige.withValues(alpha: 0.25)),
+                      (email) {
+                        final deadline = email.analysis.deadline;
+                        final urgency = deadline == null ? null : DeadlineUrgency.fromRemaining(
+                          deadline.difference(DateTime.now()),
+                        );
+                        final color = urgency?.color ?? AppColors.textMuted;
+                        return BouncyTap(
+                          onTap: () => _openEmailDetail(context, email),
+                          scaleLowerBound: 0.985,
+                          child: GlassContainer(
+                            margin: const EdgeInsets.only(bottom: 8),
+                            padding: const EdgeInsets.all(12),
+                            borderRadius: BorderRadius.circular(14),
+                            borderColor: color.withValues(alpha: 0.45),
+                            backgroundColor: urgency?.surface,
+                            child: Row(
+                              children: [
+                                Container(
+                                  padding: const EdgeInsets.all(8),
+                                  decoration: BoxDecoration(
+                                    color: color.withValues(alpha: 0.15),
+                                    shape: BoxShape.circle,
+                                    border: Border.all(color: color.withValues(alpha: 0.25)),
+                                  ),
+                                  child: Icon(Icons.event, color: color, size: 16),
                                 ),
-                                child: const Icon(Icons.event, color: AppColors.warmBeige, size: 16),
-                              ),
-                              const SizedBox(width: 12),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      email.subject,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: AppTheme.heading(fontSize: 13),
-                                    ),
-                                    const SizedBox(height: 2),
-                                    Text(
-                                      email.senderName,
-                                      style: AppTheme.bodyMedium(fontSize: 11, color: AppColors.textMuted),
-                                    ),
-                                  ],
+                                const SizedBox(width: 12),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        email.subject,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: AppTheme.heading(fontSize: 13),
+                                      ),
+                                      const SizedBox(height: 2),
+                                      Text(
+                                        email.senderName,
+                                        style: AppTheme.bodyMedium(fontSize: 11, color: AppColors.textMuted),
+                                      ),
+                                    ],
+                                  ),
                                 ),
-                              ),
-                              const SizedBox(width: 8),
-                              if (email.analysis.deadline != null)
-                                CountdownTimerView(deadline: email.analysis.deadline!),
-                            ],
+                                const SizedBox(width: 8),
+                                if (deadline != null)
+                                  Flexible(child: CountdownTimerView(deadline: deadline)),
+                              ],
+                            ),
                           ),
-                        ),
-                      ),
+                      );
+                      },
                     ),
+
               const SizedBox(height: 20),
             ],
 
             // SECTION 3: ACTIVE MAIL — everything still awaiting attention that
             // isn't already a task or a deadline above (mutually exclusive).
-            if (!allCaughtUp) ...[
+            if (!showInitialLoading && !allCaughtUp) ...[
             _buildSectionHeader(
               title: controller.currentFilter == 'all' ? 'ACTIVE INBOX' : 'FILTERED EMAILS',
               countBadge: '${recentList.length} Active',
@@ -499,14 +571,15 @@ class HomeInboxScreen extends StatelessWidget {
             ),
             const SizedBox(height: 8),
 
-            if (controller.isLoading && recentList.isEmpty)
-              _buildLoadingCard()
-            else if (recentList.isEmpty)
+            if (recentList.isEmpty && !controller.isLoading)
               _buildEmptyCard("You're all caught up — nothing needs your attention here.")
             else
               ...recentList.map(
                 (email) => EmailListCard(
                   email: email,
+                  onCorrectClassification: () => correctEmailClassification(
+                    context, email, controller.submitClassificationFeedback,
+                  ),
                   onTap: () => _openEmailDetail(context, email),
                 ),
               ),
@@ -535,6 +608,13 @@ class HomeInboxScreen extends StatelessWidget {
       child: Row(
         children: filters.map((f) {
           final isSelected = controller.currentFilter == f['id'];
+          final color = switch (f['id']) {
+            'action_required' => AppColors.high,
+            'reply_needed' => AppColors.info,
+            'important' => AppColors.warmBeige,
+            'low_priority' => AppColors.textMuted,
+            _ => AppColors.success,
+          };
           return Padding(
             padding: const EdgeInsets.only(right: 8),
             child: BouncyTap(
@@ -544,17 +624,17 @@ class HomeInboxScreen extends StatelessWidget {
                 label: Text(f['label']!),
                 selected: isSelected,
                 onSelected: (_) => controller.setFilter(f['id']!),
-                selectedColor: AppColors.warmBeige,
-                backgroundColor: AppColors.surfaceCard,
+                selectedColor: color,
+                backgroundColor: color.withValues(alpha: 0.09),
                 labelStyle: AppTheme.label(
                   fontSize: 11,
-                  color: isSelected ? AppColors.textDark : AppColors.textSecondary,
+                  color: isSelected ? AppColors.textDark : color,
                   fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
                 ),
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(18),
                   side: BorderSide(
-                    color: isSelected ? AppColors.warmBeige : AppColors.border,
+                    color: color.withValues(alpha: isSelected ? 1 : 0.32),
                   ),
                 ),
               ),
@@ -640,15 +720,7 @@ class HomeInboxScreen extends StatelessWidget {
       borderColor: AppColors.success.withValues(alpha: 0.35),
       child: Column(
         children: [
-          Container(
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: AppColors.success.withValues(alpha: 0.15),
-              shape: BoxShape.circle,
-              border: Border.all(color: AppColors.success.withValues(alpha: 0.35)),
-            ),
-            child: const Icon(Icons.verified_outlined, size: 36, color: AppColors.success),
-          ),
+          const SortedSticker(StickerArt.caughtUp, size: 132),
           const SizedBox(height: 16),
           Text(
             "You're all caught up.",
@@ -666,19 +738,18 @@ class HomeInboxScreen extends StatelessWidget {
     );
   }
 
-  Widget _buildLoadingCard() {
-    return GlassContainer(
-      padding: const EdgeInsets.all(24),
-      borderRadius: BorderRadius.circular(14),
-      child: const Center(
-        child: SizedBox(
-          width: 24,
-          height: 24,
-          child: CircularProgressIndicator(strokeWidth: 2, color: AppColors.warmBeige),
-        ),
-      ),
-    );
-  }
+  Widget _buildLoadingCard() => GlassContainer(
+    padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
+    borderRadius: BorderRadius.circular(20),
+    gradient: AppGradients.featuredCard,
+    child: const Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        SortedSticker(StickerArt.inbox, size: 108),
+        SortedLoadingIndicator(label: 'Loading your inbox...'),
+      ],
+    ),
+  );
 
   Widget _buildEmptyCard(String message) {
     return GlassContainer(

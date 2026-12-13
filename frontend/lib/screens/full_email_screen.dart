@@ -188,35 +188,12 @@ class _FullEmailScreenState extends State<FullEmailScreen> {
             borderRadius: BorderRadius.circular(16),
             border: Border.all(color: AppColors.border),
           ),
-          child: Row(
-            children: [
-              Text('CLASSIFICATION',
-                  style: AppTheme.label(fontSize: 11, color: AppColors.textMuted)),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Text(
-                  primaryCategoryLabel(_primary),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: AppTheme.bodyMedium(fontSize: 12, color: AppColors.textPrimary),
-                ),
-              ),
-              const SizedBox(width: 8),
-              TextButton.icon(
-                onPressed: _busyReclassify ? null : _changeClassification,
-                icon: _busyReclassify
-                    ? const SizedBox(
-                        width: 12, height: 12,
-                        child: CircularProgressIndicator(
-                            strokeWidth: 2, color: AppColors.warmBeige))
-                    : const Icon(Icons.tune, size: 14),
-                label: const Text('Change'),
-                style: TextButton.styleFrom(
-                  foregroundColor: AppColors.warmBeige,
-                  visualDensity: VisualDensity.compact,
-                ),
-              ),
-            ],
+          child: Align(
+            alignment: Alignment.centerLeft,
+            child: ClassificationBadge(
+              category: _primary,
+              onCorrect: _busyReclassify ? null : _changeClassification,
+            ),
           ),
         ),
         const SizedBox(height: 12),

@@ -96,7 +96,14 @@ class ApiConfig {
   }
 
   static const Duration connectTimeout = Duration(seconds: 10);
-  static const Duration receiveTimeout = Duration(seconds: 20);
+  static const Duration receiveTimeout = Duration(seconds: 30);
+
+  /// Extended ceiling for calls that run Gmail API + AI pipelines on the
+  /// backend (incremental Gmail sync, deadline monitor check, OAuth exchange).
+  /// Overridable with `--dart-define=SYNC_TIMEOUT_SECONDS=...`.
+  static const Duration syncReceiveTimeout = Duration(
+    seconds: int.fromEnvironment('SYNC_TIMEOUT_SECONDS', defaultValue: 90),
+  );
 
   /// Long ceiling for calls that wait on the backend LLM (AI reply drafting).
   /// A small local model on CPU can take well over a minute to draft 3 options,

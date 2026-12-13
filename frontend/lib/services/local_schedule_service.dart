@@ -351,6 +351,15 @@ class LocalScheduleService extends ChangeNotifier {
 
   // --- deadline reconciliation ----------------------------------------
 
+  Future<void> cancelMailEvents() => _serialize(() async {
+    if (!_loaded) await _loadLocked();
+    final targets = _events.where((event) =>
+        event.emailId != null && event.status != ScheduledEventStatus.cancelled);
+    for (final event in targets.toList()) {
+      await _cancelLocked(event.id);
+    }
+  });
+
   /// Reconcile locally scheduled deadline warnings/alarms against what the
   /// backend currently says (Part 8: reconcile, never blindly recreate).
   ///

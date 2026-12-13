@@ -47,6 +47,8 @@ class PushMessagingService {
   final NotificationService _localNotifications;
   final void Function(String title, String body, Map<String, dynamic> data)? _onForeground;
   PushNavigate? _navigate;
+  VoidCallback? _onMessageReceived;
+  PushNavigate? onDeadlineCall;
 
   bool _available = false;
   bool _started = false;
@@ -73,6 +75,12 @@ class PushMessagingService {
   void attachNavigator(PushNavigate navigate) {
     _navigate = navigate;
     _flushPending();
+  }
+
+  /// Attach a callback fired whenever a foreground push arrives so the UI
+  /// can immediately reload newly processed mail and urgent notifications.
+  void attachOnMessageReceived(VoidCallback callback) {
+    _onMessageReceived = callback;
   }
 
   /// Call once at startup. Safe to call when Firebase is not configured.
@@ -131,6 +139,9 @@ class PushMessagingService {
       await _repository.registerDevice(
         fcmToken: t,
         platform: defaultTargetPlatform == TargetPlatform.iOS ? 'ios' : 'android',
+        appVersion: !kIsWeb && defaultTargetPlatform == TargetPlatform.android
+            ? '1.0.1'
+            : null,
         previousToken: previousToken,
       );
     } catch (e) {
@@ -138,14 +149,18 @@ class PushMessagingService {
     }
   }
 
-  void _handleForeground(Map<String, dynamic> data) {
+  Future<void> _handleForeground(Map<String, dynamic> data) async {
     // Preserve the existing local-notification presentation while the app is open.
     final title = data['title']?.toString() ?? 'Sorted';
     final body = data['body']?.toString() ?? 'You have a new notification.';
     if (_onForeground != null) {
       _onForeground(title, body, data);
     } else {
-      _localNotifications.showRawPush(title: title, body: body, data: data);
+      await _localNotifications.showRawPush(title: title, body: body, data: data);
+    }
+    _onMessageReceived?.call();
+    if (NotificationService.isLiveDeadlineCall(data)) {
+      onDeadlineCall?.call(data['email_id']?.toString(), data);
     }
   }
 

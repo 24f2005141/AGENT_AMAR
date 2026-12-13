@@ -117,6 +117,11 @@ def list_human_review(
     return EmailRepository(db).list_needing_human_review(user_pk=user.id, limit=limit)
 
 
+@router.post("/emails/reset")
+def reset_mail(svc: PersistenceService = Depends(get_persistence_service)) -> dict[str, int]:
+    return {"deleted": svc.reset_mail()}
+
+
 @router.post("/emails/clear-acknowledged", response_model=ClearAcknowledgedResult)
 def clear_acknowledged(
     svc: PersistenceService = Depends(get_persistence_service),

@@ -127,6 +127,21 @@ class _UsersResource:
             }
         )
 
+    def watch(self, userId: str = "me", body: dict | None = None, **_: Any) -> _Execable:
+        self._fake.calls.append(("users.watch", {"body": body}))
+        if self._fake.watch_error is not None:
+            return _Execable(error=self._fake.watch_error)
+        return _Execable(
+            result={
+                "historyId": str(self._fake.history_id),
+                "expiration": str(self._fake.watch_expiration_ms),
+            }
+        )
+
+    def stop(self, userId: str = "me", **_: Any) -> _Execable:
+        self._fake.calls.append(("users.stop", {}))
+        return _Execable(result={})
+
 
 class FakeGmailResource:
     """Stand-in for ``googleapiclient.discovery.build("gmail", "v1", ...)``."""
@@ -142,6 +157,8 @@ class FakeGmailResource:
         history_error: Exception | None = None,
         messages_total: int = 0,
         send_error: Exception | None = None,
+        watch_expiration_ms: int = 4_102_444_800_000,
+        watch_error: Exception | None = None,
     ) -> None:
         self.unread_ids = list(unread_ids)
         self.messages = messages or {}
@@ -154,6 +171,8 @@ class FakeGmailResource:
         self.messages_total = messages_total
         # messages.send capture (reply feature)
         self.send_error = send_error
+        self.watch_expiration_ms = watch_expiration_ms
+        self.watch_error = watch_error
         self.sent: list[dict] = []
         self.calls: list[tuple[str, dict]] = []
 

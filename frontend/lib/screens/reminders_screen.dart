@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+
+import '../widgets/sorted_sticker.dart';
 import 'package:intl/intl.dart';
 import '../models/scheduled_event.dart';
 import '../services/local_schedule_service.dart';
@@ -59,6 +61,7 @@ class _RemindersScreenState extends State<RemindersScreen> {
 
         return Scaffold(
           appBar: AppBar(
+            backgroundColor: AppColors.tintedSurface(AppColors.info),
             title: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -263,18 +266,7 @@ class _RemindersScreenState extends State<RemindersScreen> {
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Container(
-              padding: const EdgeInsets.all(20),
-              decoration: BoxDecoration(
-                color: AppColors.warmBeige.withValues(alpha: 0.1),
-                shape: BoxShape.circle,
-                border: Border.all(
-                  color: AppColors.warmBeige.withValues(alpha: 0.25),
-                  width: 1.5,
-                ),
-              ),
-              child: const Icon(Icons.alarm_add_outlined, size: 38, color: AppColors.warmBeige),
-            ),
+            const SortedSticker(StickerArt.reminder, size: 136),
             const SizedBox(height: 16),
             Text(
               'No Custom Reminders Set',
@@ -343,7 +335,7 @@ class _RemindersScreenState extends State<RemindersScreen> {
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              const Icon(Icons.check_circle_outline, size: 48, color: AppColors.success),
+              const SortedSticker(StickerArt.deadline, size: 128),
               const SizedBox(height: 12),
               Text(
                 'No Active Deadline Alarms',

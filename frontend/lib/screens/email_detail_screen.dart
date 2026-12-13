@@ -801,32 +801,14 @@ class _EmailDetailScreenState extends State<EmailDetailScreen> {
 
   /// The canonical primary classification the whole UI filters on, plus a marker
   /// when the user has manually corrected it.
-  Widget _buildClassificationRow() {
-    final corrected = _currentEmail.primaryCategoryUserCorrected;
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-      children: [
-        Text('CLASSIFICATION',
-            style: AppTheme.label(fontSize: 11, color: AppColors.textMuted)),
-        const SizedBox(width: 12),
-        Expanded(
-          child: Text(
-            corrected
-                ? '${primaryCategoryLabel(_currentEmail.primaryCategory)} · corrected'
-                : primaryCategoryLabel(_currentEmail.primaryCategory),
-            textAlign: TextAlign.end,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: AppTheme.bodyMedium(
-              fontSize: 12,
-              color: corrected ? AppColors.warmBeige : AppColors.textPrimary,
-            ),
-          ),
-        ),
-      ],
-    );
-  }
-
+  Widget _buildClassificationRow() => Align(
+    alignment: Alignment.centerLeft,
+    child: ClassificationBadge(
+      category: _currentEmail.primaryCategory,
+      onCorrect: _busyReclassify ? null : _changeClassification,
+    ),
+  );
+
   Future<void> _changeClassification() async {
     final picked = await ClassificationPickerSheet.show(
       context,

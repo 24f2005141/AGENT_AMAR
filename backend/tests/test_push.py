@@ -3,18 +3,20 @@
 from __future__ import annotations
 
 from datetime import timedelta
+from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
 
 from app.api.deps import get_auth_service, get_current_user
+from app.api import routes_devices
 from app.db import session as db_session
 from app.db.base import utcnow
 from app.db.models import DeviceRegistration, EmailRecord, NotificationRecord
 from app.main import app
 from app.repositories import DeviceRepository, NotificationRepository
 from app.services import push_service as push_mod
-from app.services.fcm_client import FcmClient, FcmResult
+from app.services.fcm_client import FcmClient, FcmResult, FirebaseFcmClient
 from app.services.push_service import PushNotificationService, dispatch_unpushed, render_copy
 from tests.auth_helpers import auth_headers, issue_token, seed_user
 from tests.monitor_helpers import NOW, make_monitored
@@ -56,6 +58,25 @@ def real_auth():
 def test_register_requires_auth(real_auth):
     r = client.post("/api/v1/devices/register", json={"fcm_token": "tok-abcdefgh"})
     assert r.status_code == 401
+
+
+def test_connection_alert_only_reaches_the_signed_in_users_devices(real_auth, monkeypatch):
+    fake = FakeFcm()
+    monkeypatch.setattr(routes_devices, "get_settings", lambda: SimpleNamespace(push_configured=True))
+    monkeypatch.setattr(push_mod, "build_fcm_client", lambda settings: fake)
+    owner = auth_headers(issue_token(seed_user(sub="alert-owner")))
+    other = auth_headers(issue_token(seed_user(sub="alert-other")))
+    for headers, token in [(owner, "tok-alert-owner"), (other, "tok-alert-other")]:
+        assert client.post(
+            "/api/v1/devices/register", json={"fcm_token": token}, headers=headers,
+        ).status_code == 200
+
+    assert client.post("/api/v1/devices/test-alert").status_code == 401
+    assert client.get("/api/v1/devices/push-status", headers=owner).json() == {
+        "configured": True, "registered_devices": 1,
+    }
+    assert client.post("/api/v1/devices/test-alert", headers=owner).json()["sent"] == 1
+    assert [message["token"] for message in fake.sent] == ["tok-alert-owner"]
 
 
 def test_register_and_list_device(real_auth):
@@ -185,6 +206,56 @@ def test_push_payload_carries_no_email_content_or_secrets(db):
     data = fake.sent[0]["data"]
     assert set(data) == {"notification_id", "email_id", "type", "severity", "requires_alarm"}
     assert data["email_id"] == "gmail_otp"  # an id, not content
+
+
+@pytest.mark.parametrize("viewed", [False, True])
+def test_deadline_call_dispatch_checks_current_state_and_client_support(db, viewed):
+    owner = seed_user(sub="deadline-call")
+    service = PushNotificationService(db)
+    service.register_device(owner, fcm_token="call-phone", app_version="1.0.1")
+    service.register_device(owner, fcm_token="legacy-phone")
+    db.commit()
+
+    now = utcnow()
+    email = make_monitored(db, user_pk=owner, now=now, viewed=viewed,
+                           remaining=timedelta(minutes=4))
+    deadline = email.deadlines[0]
+    note = NotificationRepository(db).create(
+        email_pk=email.id, deadline_pk=deadline.id,
+        notification_type="deadline_escalation", reminder_level="ALARM",
+        severity="ALARM", requires_alarm=True,
+    )
+    db.commit()
+
+    fake = FakeFcm()
+    dispatch_unpushed(owner, fcm=fake)
+    calls = {item["token"]: item["data"] for item in fake.sent
+             if item["data"]["notification_id"] == str(note.id)}
+    if viewed:
+        assert not calls
+    else:
+        assert calls["call-phone"]["deadline_call_until"] == deadline.deadline_datetime.isoformat()
+        assert "deadline_call_until" not in calls["legacy-phone"]
+
+
+def test_firebase_deadline_call_uses_data_only_push_with_expiry(monkeypatch):
+    from firebase_admin import messaging
+    from app.core.config import Settings
+
+    sent = []
+    monkeypatch.setattr(messaging, "send", sent.append)
+    fcm = FirebaseFcmClient(Settings())
+    fcm._messaging = messaging
+    expires = utcnow() + timedelta(minutes=3)
+    result = fcm.send("phone", title="Deadline", body="An email deadline is near.",
+                      data={"deadline_call_until": expires.isoformat()})
+
+    assert result.ok
+    message, = sent
+    assert message.notification is None
+    assert message.android.priority == "high"
+    assert timedelta(0) < message.android.ttl <= timedelta(minutes=3)
+    assert message.data["deadline_call_until"] == expires.isoformat()
 
 
 def test_dispatch_failure_never_raises(db, monkeypatch):

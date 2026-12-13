@@ -26,6 +26,7 @@ from sqlalchemy import (
     Boolean,
     Float,
     ForeignKey,
+    Index,
     Integer,
     String,
     Text,
@@ -205,7 +206,7 @@ class EmailRecord(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
 
     # --- identity (idempotency key = email_id) ---
-    email_id: Mapped[str] = mapped_column(String(128), unique=True, index=True, nullable=False)
+    email_id: Mapped[str] = mapped_column(String(128), index=True, nullable=False)
     thread_id: Mapped[str | None] = mapped_column(String(128))
     source: Mapped[str] = mapped_column(String(32), default="gmail")
 
@@ -213,6 +214,11 @@ class EmailRecord(Base):
     # and are simply invisible to any authenticated user; see MIGRATION_MULTIUSER.md)
     user_pk: Mapped[int | None] = mapped_column(
         ForeignKey("users.id", ondelete="CASCADE"), index=True
+    )
+    __table_args__ = (
+        Index("uq_emails_user_email_id", user_pk, email_id, unique=True),
+        Index("uq_emails_legacy_email_id", email_id, unique=True,
+              sqlite_where=user_pk.is_(None), postgresql_where=user_pk.is_(None)),
     )
 
     # --- email metadata (Phase 14: encrypted at rest) ---
@@ -588,6 +594,8 @@ class GmailSyncState(Base):
     last_sync_at: Mapped[datetime | None] = mapped_column(TZDateTime)
     # Gmail mailbox historyId processed up to (the resume point)
     last_history_id: Mapped[str | None] = mapped_column(String(32))
+    # Gmail Pub/Sub watch expiration (UTC); None when push watch is not active
+    watch_expiration: Mapped[datetime | None] = mapped_column(TZDateTime)
 
     created_at: Mapped[datetime] = mapped_column(TZDateTime, default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(TZDateTime, default=utcnow, onupdate=utcnow)
@@ -608,6 +616,7 @@ AUDIT_EVENT_TYPES = (
     "NOTIFICATION_SENT",
     "GMAIL_CONNECTED",
     "GMAIL_SYNCED",
+    "GMAIL_WATCH_ENABLED",
 )
 GENESIS_HASH = "0" * 64
 

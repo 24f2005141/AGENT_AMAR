@@ -415,8 +415,19 @@ def google_status(
 @router.post("/api/v1/auth/google/disconnect")
 def google_disconnect(
     user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
     auth: GmailAuthService = Depends(get_auth_service),
 ) -> dict:
     """Forget the current user's Gmail credentials. App data + session are kept."""
+    try:
+        creds = auth.get_credentials(account_id=str(user.id))
+        if creds is not None:
+            GmailService(credentials=creds).stop_watch()
+    except Exception:  # noqa: BLE001 — disconnect must never fail if watch stop fails
+        pass
+    state = GmailSyncService(db, user_pk=user.id).get_state()
+    if state is not None and state.watch_expiration is not None:
+        state.watch_expiration = None
+        db.commit()
     auth.disconnect(account_id=str(user.id))
     return {"status": "disconnected", "provider": "gmail"}

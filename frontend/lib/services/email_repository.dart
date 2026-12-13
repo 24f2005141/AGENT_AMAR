@@ -21,6 +21,7 @@ import '../models/notification_event.dart';
 import '../models/reminder.dart';
 import '../config/api_config.dart';
 import 'api_client.dart';
+import 'api_error.dart';
 
 abstract class EmailRepository {
   // Application login / session (Phase 15)
@@ -135,6 +136,8 @@ abstract class EmailRepository {
   /// deletes anything, makes no Gmail call. Returns the number acknowledged.
   Future<int> clearAcknowledged();
 
+  Future<int> resetMail();
+
   /// Clear / resolve every active email whose deadline or timeline commitment
   /// has expired in the past, even if the email is unread (`evenIfUnread = true`).
   /// Completes pending actions, stops deadline monitoring, and drops the email
@@ -167,6 +170,25 @@ abstract class EmailRepository {
 }
 
 class ApiEmailRepository implements EmailRepository {
+  @override
+  Future<int> resetMail() async {
+    try {
+      final result = await _client.post(
+        '/api/v1/emails/reset', timeout: ApiConfig.syncReceiveTimeout,
+      );
+      return (result as Map<String, dynamic>)['deleted'] as int;
+    } on ApiException catch (error) {
+      if (error.isNotFound || error.statusCode == 405) {
+        throw ApiException(
+          statusCode: error.statusCode,
+          message: 'This server version does not support resetting Sorted mail. '
+              'The server needs an update.',
+        );
+      }
+      rethrow;
+    }
+  }
+
   final ApiClient _client;
 
   ApiEmailRepository({ApiClient? client}) : _client = client ?? ApiClient();
@@ -185,6 +207,7 @@ class ApiEmailRepository implements EmailRepository {
         'code': code,
         if (state != null && state.isNotEmpty) 'state': state,
       },
+      timeout: ApiConfig.syncReceiveTimeout,
     );
     return GoogleSessionDto.fromJson(res as Map<String, dynamic>);
   }
@@ -278,7 +301,10 @@ class ApiEmailRepository implements EmailRepository {
 
   @override
   Future<GmailSyncResultDto> syncGmail() async {
-    final res = await _client.post('/api/v1/gmail/sync');
+    final res = await _client.post(
+      '/api/v1/gmail/sync',
+      timeout: ApiConfig.syncReceiveTimeout,
+    );
     return GmailSyncResultDto.fromJson(res as Map<String, dynamic>);
   }
 
@@ -344,7 +370,10 @@ class ApiEmailRepository implements EmailRepository {
 
   @override
   Future<FullEmailDto> getFullEmail(String emailId) async {
-    final res = await _client.get('/api/v1/emails/$emailId/full');
+    final res = await _client.get(
+      '/api/v1/emails/$emailId/full',
+      timeout: const Duration(seconds: 45),
+    );
     return FullEmailDto.fromJson(res as Map<String, dynamic>);
   }
 
@@ -464,7 +493,7 @@ class ApiEmailRepository implements EmailRepository {
 
   @override
   Future<Email> dismissDeadline(String emailId) async {
-    final res = await _client.patch('/api/v1/emails//deadlines/dismiss');
+    final res = await _client.patch('/api/v1/emails/$emailId/deadlines/dismiss');
     final detail = EmailStateDetailOutDto.fromJson(res as Map<String, dynamic>);
     return DtoMapper.mapEmailState(detail);
   }
@@ -580,12 +609,23 @@ class ApiEmailRepository implements EmailRepository {
     final res = await _client.post(
       '/api/v1/monitor/deadlines/check',
       body: body,
+      timeout: ApiConfig.syncReceiveTimeout,
     );
     return MonitorCheckResultDto.fromJson(res as Map<String, dynamic>);
   }
 }
 
 class MockEmailRepository implements EmailRepository {
+  @override
+  Future<int> resetMail() async {
+    _ensureInitialized();
+    final count = _emails.length;
+    _emails = [];
+    _notifications = [];
+    _reminders = [];
+    return count;
+  }
+
   String _selectedAiMode = 'conventional';
   List<Email> _emails = [];
   List<ReminderItem> _reminders = [];

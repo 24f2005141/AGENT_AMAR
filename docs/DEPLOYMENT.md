@@ -116,12 +116,20 @@ classification — degraded, never down.
 2. **Authorized redirect URIs** — add exactly:
    `https://api.<your-domain>/api/v1/auth/google/callback`
 3. Remove every `http://localhost:*`, `http://192.168.*` and old tunnel URI.
-4. OAuth consent screen: publish it, and list the scopes actually requested
-   (`openid`, `userinfo.email`, `userinfo.profile`, `gmail.readonly`,
-   `gmail.send`). Gmail scopes are **restricted** — production access to real
-   users requires Google's verification/security assessment.
-5. Set `API_PUBLIC_BASE_URL=https://api.<your-domain>` and leave
+4. In Google Auth Platform → Audience, use **External** and publish the
+   production app. Testing limits access to the configured test users. Sorted
+   connects Gmail mailboxes, including Gmail-enabled Workspace accounts when
+   their administrator permits access.
+5. In Data Access, declare the scopes Sorted requests (`openid`,
+   `userinfo.email`, `userinfo.profile`, `gmail.readonly`, and `gmail.send`).
+   `gmail.readonly` is restricted and `gmail.send` is sensitive. Complete
+   Google's verification and the security assessment for server-side access
+   to restricted Gmail data before opening broad public access.
+6. Set `API_PUBLIC_BASE_URL=https://api.<your-domain>` and leave
    `GOOGLE_REDIRECT_URI` empty so it is derived (one source of truth).
+7. Run `alembic upgrade head` before enabling public sign-in. The email
+   identity migration scopes each Gmail message ID to its owning account.
+   Verify with two separate Gmail accounts on the deployed app.
 
 ---
 

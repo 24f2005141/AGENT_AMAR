@@ -1,7 +1,10 @@
 import 'package:flutter/material.dart';
+
+import '../widgets/sorted_sticker.dart';
 import '../models/email.dart';
 import '../state/inbox_controller.dart';
 import '../theme/app_theme.dart';
+import '../widgets/classification_picker_sheet.dart';
 import '../theme/responsive.dart';
 import '../widgets/bouncy_tap.dart';
 import '../widgets/deadline_card.dart';
@@ -120,6 +123,7 @@ class _DeadlinesScreenState extends State<DeadlinesScreen> {
 
         return Scaffold(
           appBar: AppBar(
+            backgroundColor: AppColors.tintedSurface(AppColors.success),
             title: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -170,11 +174,7 @@ class _DeadlinesScreenState extends State<DeadlinesScreen> {
                           child: Column(
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              Icon(
-                                Icons.check_circle_outline,
-                                size: 48,
-                                color: AppColors.success.withValues(alpha: 0.6),
-                              ),
+                              const SortedSticker(StickerArt.deadline, size: 136),
                               const SizedBox(height: 12),
                               Text(
                                 _hideExpired && expiredItems.isNotEmpty
@@ -204,6 +204,9 @@ class _DeadlinesScreenState extends State<DeadlinesScreen> {
                             const SizedBox(height: 8),
                             ...expiredItems.map((e) => DeadlineCard(
                                   email: e,
+                                  onCorrectClassification: () => correctEmailClassification(
+                                    context, e, widget.controller.submitClassificationFeedback,
+                                  ),
                                   onOpen: () => _openEmail(context, e),
                                   onMarkDone: () => widget.controller.markComplete(e.id),
                                   onDismissDeadline: () => _dismissDeadline(context, e),
@@ -211,10 +214,13 @@ class _DeadlinesScreenState extends State<DeadlinesScreen> {
                             const SizedBox(height: 20),
                           ],
                           if (todayItems.isNotEmpty) ...[
-                            _buildSectionHeader('TODAY', todayItems.length, isUrgent: true),
+                            _buildSectionHeader('TODAY', todayItems.length, color: DeadlineUrgency.today.color),
                             const SizedBox(height: 8),
                             ...todayItems.map((e) => DeadlineCard(
                                   email: e,
+                                  onCorrectClassification: () => correctEmailClassification(
+                                    context, e, widget.controller.submitClassificationFeedback,
+                                  ),
                                   onOpen: () => _openEmail(context, e),
                                   onMarkDone: () => widget.controller.markComplete(e.id),
                                   onDismissDeadline: () => _dismissDeadline(context, e),
@@ -222,10 +228,13 @@ class _DeadlinesScreenState extends State<DeadlinesScreen> {
                             const SizedBox(height: 16),
                           ],
                           if (tomorrowItems.isNotEmpty) ...[
-                            _buildSectionHeader('TOMORROW', tomorrowItems.length),
+                            _buildSectionHeader('TOMORROW', tomorrowItems.length, color: DeadlineUrgency.upcoming.color),
                             const SizedBox(height: 8),
                             ...tomorrowItems.map((e) => DeadlineCard(
                                   email: e,
+                                  onCorrectClassification: () => correctEmailClassification(
+                                    context, e, widget.controller.submitClassificationFeedback,
+                                  ),
                                   onOpen: () => _openEmail(context, e),
                                   onMarkDone: () => widget.controller.markComplete(e.id),
                                   onDismissDeadline: () => _dismissDeadline(context, e),
@@ -233,10 +242,13 @@ class _DeadlinesScreenState extends State<DeadlinesScreen> {
                             const SizedBox(height: 16),
                           ],
                           if (thisWeekItems.isNotEmpty) ...[
-                            _buildSectionHeader('THIS WEEK', thisWeekItems.length),
+                            _buildSectionHeader('THIS WEEK', thisWeekItems.length, color: DeadlineUrgency.upcoming.color),
                             const SizedBox(height: 8),
                             ...thisWeekItems.map((e) => DeadlineCard(
                                   email: e,
+                                  onCorrectClassification: () => correctEmailClassification(
+                                    context, e, widget.controller.submitClassificationFeedback,
+                                  ),
                                   onOpen: () => _openEmail(context, e),
                                   onMarkDone: () => widget.controller.markComplete(e.id),
                                   onDismissDeadline: () => _dismissDeadline(context, e),
@@ -248,6 +260,9 @@ class _DeadlinesScreenState extends State<DeadlinesScreen> {
                             const SizedBox(height: 8),
                             ...laterItems.map((e) => DeadlineCard(
                                   email: e,
+                                  onCorrectClassification: () => correctEmailClassification(
+                                    context, e, widget.controller.submitClassificationFeedback,
+                                  ),
                                   onOpen: () => _openEmail(context, e),
                                   onMarkDone: () => widget.controller.markComplete(e.id),
                                   onDismissDeadline: () => _dismissDeadline(context, e),
@@ -336,19 +351,18 @@ class _DeadlinesScreenState extends State<DeadlinesScreen> {
     );
   }
 
-  Widget _buildSectionHeader(String title, int count, {bool isUrgent = false}) {
+  Widget _buildSectionHeader(String title, int count, {Color color = AppColors.textMuted}) {
     return Row(
       children: [
-        if (isUrgent)
-          Container(
-            width: 8,
-            height: 8,
-            margin: const EdgeInsets.only(right: 6),
-            decoration: const BoxDecoration(
-              color: AppColors.critical,
-              shape: BoxShape.circle,
-            ),
+        Container(
+          width: 8,
+          height: 8,
+          margin: const EdgeInsets.only(right: 6),
+          decoration: BoxDecoration(
+            color: color,
+            shape: BoxShape.circle,
           ),
+        ),
         Flexible(
           child: Text(
             title,
@@ -357,7 +371,7 @@ class _DeadlinesScreenState extends State<DeadlinesScreen> {
             style: AppTheme.heading(
               fontSize: 13,
               fontWeight: FontWeight.bold,
-              color: isUrgent ? AppColors.critical : AppColors.textSecondary,
+              color: color,
             ),
           ),
         ),
@@ -365,7 +379,7 @@ class _DeadlinesScreenState extends State<DeadlinesScreen> {
         Container(
           padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
           decoration: BoxDecoration(
-            color: isUrgent ? AppColors.critical.withValues(alpha: 0.2) : AppColors.surfaceCard,
+            color: color.withValues(alpha: 0.14),
             borderRadius: BorderRadius.circular(4),
           ),
           child: Text(
@@ -373,7 +387,7 @@ class _DeadlinesScreenState extends State<DeadlinesScreen> {
             style: AppTheme.mono(
               fontSize: 10,
               fontWeight: FontWeight.bold,
-              color: isUrgent ? AppColors.critical : AppColors.textMuted,
+              color: color,
             ),
           ),
         ),

@@ -9,6 +9,7 @@ from app.api.deps import get_current_user
 from app.db import session as db_session
 from app.main import app
 from app.services.persistence_service import PersistenceService
+from app.services.classification_feedback_service import ClassificationFeedbackService
 from tests.auth_helpers import auth_headers, issue_token, seed_user
 from tests.persistence_helpers import (
     decision_for,
@@ -42,6 +43,30 @@ def _row(email_id: str):
 
 
 # --- happy path -----------------------------------------------------
+
+def test_corrections_reclassify_recurring_mail_only_for_the_owner(db):
+    owner = default_user_pk(db)
+    other = seed_user(sub="feedback-learn-other")
+
+    def ingest(email_id, user, subject=None):
+        mail = internship_email(email_id)
+        if subject:
+            mail = mail.model_copy(update={"subject": subject})
+        return PersistenceService(db, user_pk=user).persist_decision(mail, decision_for(mail))
+
+    original = ingest("fb_learn_original", owner)
+    feedback = ClassificationFeedbackService(db, user_pk=owner)
+    feedback.submit(original.email_id, "IMPORTANT")
+    recurring = ingest("fb_learn_recurring", owner)
+    assert recurring.primary_category == "IMPORTANT"
+    assert recurring.auto_primary_category == "ACTION_REQUIRED"
+    assert recurring.primary_category_source == "learned"
+    assert ingest("fb_learn_other", other).primary_category == "ACTION_REQUIRED"
+    assert ingest("fb_learn_unrelated", owner, "Different internship application").primary_category == "ACTION_REQUIRED"
+
+    feedback.submit(recurring.email_id, "ACTION_REQUIRED")
+    assert ingest("fb_learn_conflict", owner).primary_category_source == "auto"
+
 
 def test_owner_can_correct_classification(action_email):
     before = _row(action_email)

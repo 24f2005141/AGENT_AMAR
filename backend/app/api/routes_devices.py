@@ -7,15 +7,47 @@
 
 from __future__ import annotations
 
+from secrets import randbelow
+
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user, get_db
+from app.core.config import get_settings
 from app.db.models import User
 from app.services.push_service import PushNotificationService
 
 router = APIRouter(prefix="/api/v1/devices", tags=["devices"])
+
+
+@router.get("/push-status")
+def push_status(
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+) -> dict:
+    from app.repositories import DeviceRepository
+
+    return {
+        "configured": get_settings().push_configured,
+        "registered_devices": len(DeviceRepository(db).list_active(user.id)),
+    }
+
+
+@router.post("/test-alert")
+def test_alert(
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+) -> dict:
+    if not get_settings().push_configured:
+        return {"status": "disabled", "sent": 0}
+    return PushNotificationService(db).send_to_user(
+        user.id,
+        notification_id=-1 - randbelow(2**31 - 1),
+        title="Sorted test alert",
+        body="Your device can receive alerts from Sorted.",
+        type="test_alert",
+    )
 
 
 class DeviceRegisterIn(BaseModel):

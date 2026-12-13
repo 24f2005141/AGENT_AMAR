@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../models/agent_analysis.dart';
+import '../models/email.dart';
 import '../theme/app_theme.dart';
 
 /// Bottom sheet to manually correct an email's primary classification.
@@ -83,12 +84,11 @@ class _ClassificationPickerSheetState extends State<ClassificationPickerSheet> {
               ),
             ),
             const SizedBox(height: 14),
-            Text('SELECT CLASSIFICATION',
-                style: AppTheme.label(fontSize: 11, color: AppColors.warmBeige)),
+            Text('What’s the correct classification?',
+                style: AppTheme.heading(fontSize: 18)),
             const SizedBox(height: 4),
             Text(
-              'This email belongs in exactly one section. Your choice becomes the '
-              'current classification.',
+              'Choose where this email belongs. Sorted can use your correction for recurring mail.',
               style: AppTheme.body(fontSize: 11, color: AppColors.textMuted),
             ),
             const SizedBox(height: 12),
@@ -105,12 +105,12 @@ class _ClassificationPickerSheetState extends State<ClassificationPickerSheet> {
                             ? Icons.radio_button_checked
                             : Icons.radio_button_unchecked,
                         size: 20,
-                        color: _selected == c ? AppColors.warmBeige : AppColors.textMuted,
+                        color: primaryCategoryColor(c),
                       ),
                       const SizedBox(width: 12),
                       Text(label(c),
                           style: AppTheme.bodyMedium(
-                              fontSize: 13, color: AppColors.textPrimary)),
+                              fontSize: 13, color: primaryCategoryColor(c))),
                       if (c == widget.current) ...[
                         const SizedBox(width: 8),
                         Text('· current',
@@ -157,3 +157,56 @@ class _ClassificationPickerSheetState extends State<ClassificationPickerSheet> {
 /// User-facing label for a [PrimaryCategory] (shared with the detail screen).
 String primaryCategoryLabel(PrimaryCategory c) =>
     _ClassificationPickerSheetState.label(c);
+
+Color primaryCategoryColor(PrimaryCategory category) => switch (category) {
+  PrimaryCategory.replyRequired => AppColors.info,
+  PrimaryCategory.actionRequired => AppColors.high,
+  PrimaryCategory.important => AppColors.warmBeige,
+  PrimaryCategory.lowPriority => AppColors.textMuted,
+};
+
+class ClassificationBadge extends StatelessWidget {
+  const ClassificationBadge({super.key, required this.category, this.onCorrect});
+
+  final PrimaryCategory category;
+  final VoidCallback? onCorrect;
+
+  @override
+  Widget build(BuildContext context) {
+    final color = primaryCategoryColor(category);
+    return Chip(
+      label: Text(primaryCategoryLabel(category),
+          style: AppTheme.label(color: color, letterSpacing: 0)),
+      backgroundColor: color.withValues(alpha: 0.14),
+      side: BorderSide(color: color.withValues(alpha: 0.32)),
+      deleteIcon: Icon(Icons.close_rounded, color: color, size: 16),
+      deleteButtonTooltipMessage: 'Correct classification',
+      onDeleted: onCorrect,
+      materialTapTargetSize: MaterialTapTargetSize.padded,
+    );
+  }
+}
+
+Future<void> correctEmailClassification(
+  BuildContext context,
+  Email email,
+  Future<Email> Function(String, PrimaryCategory) save,
+) async {
+  final picked = await ClassificationPickerSheet.show(context, current: email.primaryCategory);
+  if (picked == null || !context.mounted) return;
+  final messenger = ScaffoldMessenger.of(context);
+  try {
+    final updated = await save(email.id, picked);
+    if (messenger.mounted) {
+      messenger.showSnackBar(SnackBar(
+        content: Text('Moved to ${primaryCategoryLabel(updated.primaryCategory)}.'),
+      ));
+    }
+  } catch (_) {
+    if (messenger.mounted) {
+      messenger.showSnackBar(
+        const SnackBar(content: Text('Could not save classification. Try again.')),
+      );
+    }
+  }
+}

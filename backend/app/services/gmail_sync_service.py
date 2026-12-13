@@ -23,7 +23,7 @@ run from overlapping.
 from __future__ import annotations
 
 import threading
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from sqlalchemy.orm import Session
@@ -102,8 +102,14 @@ class GmailSyncService:
         if state is not None and state.last_history_id and not force:
             return state
 
-        history_id = gmail.get_history_id()
-        email = account_email or gmail.get_profile_email()
+        if account_email:
+            history_id = gmail.get_history_id()
+            email: str | None = account_email
+        elif hasattr(gmail, "get_profile"):
+            history_id, email = gmail.get_profile()
+        else:
+            history_id = gmail.get_history_id()
+            email = gmail.get_profile_email()
 
         if state is None:
             state = GmailSyncState(user_pk=self.user_pk)
@@ -123,6 +129,55 @@ class GmailSyncService:
         # audit: no email address here — only the opaque account key + cursor
         audit_record("GMAIL_CONNECTED", "gmail_account", resource_id=str(self.user_pk),
                      user_pk=self.user_pk, detail={"baseline_history_id": history_id})
+        if self.settings.gmail_watch_configured:
+            try:
+                self.ensure_watch(gmail, now=now, force=force)
+            except Exception:  # noqa: BLE001 — missing Pub/Sub setup must never break login
+                logger.warning("gmail watch setup during baseline failed", exc_info=True)
+        return state
+
+    def ensure_watch(
+        self,
+        gmail: GmailService,
+        *,
+        now: datetime | None = None,
+        force: bool = False,
+    ) -> GmailSyncState | None:
+        """Register or renew Gmail Pub/Sub ``users.watch`` when configured.
+
+        No-op returning ``None`` when ``gmail_pubsub_topic`` is blank.
+        """
+        topic = self.settings.gmail_pubsub_topic.strip()
+        if not topic:
+            return None
+
+        now = _aware(now) or utcnow()
+        state = self.states.get_or_create(self.user_pk)
+        exp = _aware(state.watch_expiration)
+        renew_window = timedelta(hours=max(1, int(self.settings.gmail_watch_renew_hours)))
+        if not force and exp is not None and (exp - now) > renew_window:
+            return state
+
+        watch_res = gmail.watch(
+            topic,
+            label_ids=self.settings.gmail_watch_labels_list or None,
+        )
+        state.watch_expiration = _aware(watch_res.get("expiration")) or (now + timedelta(days=7))
+        if not state.last_history_id and watch_res.get("historyId"):
+            state.last_history_id = str(watch_res["historyId"])
+        self.session.commit()
+        self.session.refresh(state)
+        logger.info(
+            "gmail watch registered (user=%s expiration=%s)",
+            self.user_pk, _iso(state.watch_expiration),
+        )
+        audit_record(
+            "GMAIL_WATCH_ENABLED",
+            "gmail_account",
+            resource_id=str(self.user_pk),
+            user_pk=self.user_pk,
+            detail={"watch_expiration": _iso(state.watch_expiration)},
+        )
         return state
 
     # -- incremental sync ----------------------------------------
@@ -260,6 +315,25 @@ class GmailSyncService:
         self.session.commit()
         self.session.refresh(state)
 
+        if self.settings.gmail_watch_configured:
+            try:
+                self.ensure_watch(gmail, now=now)
+            except Exception:  # noqa: BLE001 — watch renewal must never fail sync
+                logger.warning("gmail sync: watch renewal failed", exc_info=True)
+
+        # Immediately evaluate deadlines on newly ingested emails so urgent /
+        # near-deadline alerts fire right on arrival instead of waiting for the
+        # next background monitor tick.
+        if processed or spam_restored:
+            try:
+                from app.services.deadline_monitor_service import DeadlineMonitorService
+
+                DeadlineMonitorService(
+                    self.session, user_pk=self.user_pk, settings=self.settings
+                ).run_deadline_check(now=now, include_reminders=False)
+            except Exception:  # noqa: BLE001 — deadline escalation must never break sync
+                logger.warning("gmail sync: immediate deadline check failed", exc_info=True)
+
         logger.info(
             "gmail sync completed: new=%d processed=%d errors=%d spam_marked=%d "
             "spam_restored=%d (history %s -> %s)",
@@ -346,3 +420,61 @@ class GmailSyncService:
                     "gmail sync: reprocessing unspammed message %s failed", mid, exc_info=True
                 )
         return marked, restored
+
+
+def find_user_pks_for_email(session: Session, email_address: str) -> list[int]:
+    """Resolve user primary keys matching a connected Gmail ``email_address``.
+
+    Account emails are stored encrypted at rest (AES-256-GCM with random IV),
+    so matching happens in Python over decrypted values.
+    """
+    target = (email_address or "").strip().lower()
+    if not target:
+        return []
+
+    from app.db.models import User
+
+    matched: list[int] = []
+    seen: set[int] = set()
+    for state in GmailSyncRepository(session).all_states():
+        if (state.account_email or "").strip().lower() == target and state.user_pk not in seen:
+            seen.add(state.user_pk)
+            matched.append(state.user_pk)
+    for user in session.query(User).all():
+        if user.id in seen:
+            continue
+        cred_email = (
+            user.oauth_credential.account_email if user.oauth_credential is not None else None
+        )
+        candidates = (user.google_email or "", cred_email or "")
+        if any(c.strip().lower() == target for c in candidates):
+            seen.add(user.id)
+            matched.append(user.id)
+    return matched
+
+
+def sync_connected_user(
+    user_pk: int,
+    *,
+    settings: Settings | None = None,
+    gmail: GmailService | None = None,
+) -> dict[str, Any]:
+    """Run incremental Gmail sync (pipeline + persistence + urgent push) for one user.
+
+    Used by the Pub/Sub webhook handler so newly received mail enters the
+    pipeline immediately instead of waiting for the next polling interval.
+    """
+    from app.db.session import db_session
+    from app.services.gmail_auth_service import GmailAuthService
+    from app.services.token_store import DbTokenStore
+
+    cfg = settings or get_settings()
+    with db_session() as session:
+        if gmail is None:
+            creds = GmailAuthService(cfg, DbTokenStore(session)).get_credentials(
+                account_id=str(user_pk)
+            )
+            if creds is None:
+                return {"status": "not_connected", "processed": 0, "new_message_ids": [], "errors": []}
+            gmail = GmailService(credentials=creds)
+        return GmailSyncService(session, user_pk=user_pk, settings=cfg).sync_new_messages(gmail)

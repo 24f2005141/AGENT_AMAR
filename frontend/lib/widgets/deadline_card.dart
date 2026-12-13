@@ -1,10 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
-import '../models/agent_analysis.dart';
 import '../models/email.dart';
 import '../theme/app_theme.dart';
 import '../theme/responsive.dart';
 import 'bouncy_tap.dart';
+import 'classification_picker_sheet.dart';
 import 'countdown_timer_view.dart';
 import 'glass_container.dart';
 import 'priority_badge.dart';
@@ -14,6 +14,7 @@ class DeadlineCard extends StatelessWidget {
   final VoidCallback onOpen;
   final VoidCallback onMarkDone;
   final VoidCallback? onDismissDeadline;
+  final VoidCallback? onCorrectClassification;
 
   const DeadlineCard({
     super.key,
@@ -21,13 +22,17 @@ class DeadlineCard extends StatelessWidget {
     required this.onOpen,
     required this.onMarkDone,
     this.onDismissDeadline,
+    this.onCorrectClassification,
   });
 
   @override
   Widget build(BuildContext context) {
     final deadline = email.analysis.deadline;
-    final isCritical = email.analysis.priority == PriorityLevel.critical;
     final isCompleted = email.userState.isCompleted;
+    final urgency = deadline == null ? null : DeadlineUrgency.fromRemaining(
+      deadline.difference(DateTime.now()),
+    );
+    final accent = isCompleted ? AppColors.success : urgency?.color;
 
     return BouncyTap(
       onTap: onOpen,
@@ -35,16 +40,8 @@ class DeadlineCard extends StatelessWidget {
       child: GlassContainer(
         margin: const EdgeInsets.only(bottom: 10),
         borderRadius: BorderRadius.circular(14),
-        borderWidth: isCritical ? 1.5 : 1,
-        borderColor: isCompleted
-            ? AppColors.success.withValues(alpha: 0.4)
-            : isCritical
-                ? AppColors.critical.withValues(alpha: 0.7)
-                : AppColors.border,
-        gradient: isCritical ? AppGradients.criticalCard : AppGradients.card,
-        enableGlow: isCritical,
-        glowColor: AppColors.critical,
-        glowBlur: 14,
+        borderColor: accent?.withValues(alpha: 0.5) ?? AppColors.border,
+        backgroundColor: isCompleted ? AppColors.surfaceCard : urgency?.surface,
         padding: const EdgeInsets.all(14),
         child: LayoutBuilder(builder: (context, constraints) {
           // The threshold scales with the font: three columns need more room
@@ -54,25 +51,9 @@ class DeadlineCard extends StatelessWidget {
           final stackAt = 340.0 * (textScale > 1.0 ? textScale : 1.0);
           final stackCountdown =
               constraints.hasBoundedWidth && constraints.maxWidth < stackAt;
-          final countdown = deadline == null
-              ? null
-              : Column(
-                  crossAxisAlignment: stackCountdown
-                      ? CrossAxisAlignment.start
-                      : CrossAxisAlignment.end,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    CountdownTimerView(deadline: deadline, isLarge: false),
-                    const SizedBox(height: 4),
-                    Text(
-                      isCompleted ? 'COMPLETED' : 'PENDING',
-                      style: AppTheme.mono(
-                        fontSize: 9,
-                        color: isCompleted ? AppColors.success : AppColors.textMuted,
-                      ),
-                    ),
-                  ],
-                );
+          final countdown = isCompleted
+              ? Text('Completed', style: AppTheme.label(color: AppColors.success))
+              : deadline == null ? null : CountdownTimerView(deadline: deadline);
           return Row(
             crossAxisAlignment: CrossAxisAlignment.center,
             children: [
@@ -89,7 +70,7 @@ class DeadlineCard extends StatelessWidget {
                         : Colors.transparent,
                     shape: BoxShape.circle,
                     border: Border.all(
-                      color: isCompleted ? AppColors.success : AppColors.mutedSlate,
+                      color: accent ?? AppColors.mutedSlate,
                       width: 1.5,
                     ),
                   ),
@@ -102,6 +83,7 @@ class DeadlineCard extends StatelessWidget {
 
               // Center details
               Expanded(
+                flex: 2,
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -114,6 +96,8 @@ class DeadlineCard extends StatelessWidget {
                       crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
                         PriorityBadge(priority: email.analysis.priority, isCompact: true),
+                        ClassificationBadge(category: email.primaryCategory,
+                            onCorrect: onCorrectClassification),
                         ConstrainedBox(
                           constraints: BoxConstraints(maxWidth: constraints.maxWidth * 0.6),
                           child: Text(
@@ -194,7 +178,7 @@ class DeadlineCard extends StatelessWidget {
               // Wide enough: keep the countdown in its own right-hand column.
               if (!stackCountdown && countdown != null) ...[
                 const SizedBox(width: 8),
-                countdown,
+                Flexible(child: countdown),
               ],
             ],
           );

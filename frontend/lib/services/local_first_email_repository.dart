@@ -57,6 +57,8 @@ class LocalFirstEmailRepository implements EmailRepository {
 
   final EmailRepository _inner;
   final EmailLocalStore _store;
+  final _mailOperations = <Future<Object?>>{};
+  Future<int>? _resetInFlight;
 
   /// Null when no [ApiClient] was supplied (tests, mock wiring) — the cache
   /// still works, it just never receives outbox deliveries.
@@ -77,6 +79,59 @@ class LocalFirstEmailRepository implements EmailRepository {
 
   // ------------------------------------------------------- cached reads
 
+  Future<List<Email>> _fetchWithConcurrentDrain(
+    Future<List<Email>> Function() fetchRemote,
+    Future<List<Email>> Function() readLocal,
+  ) => _trackMailOperation(() => _fetchAndCache(fetchRemote, readLocal));
+
+  Future<T> _trackMailOperation<T>(Future<T> Function() run) async {
+    final reset = _resetInFlight;
+    if (reset != null) await reset;
+    final operation = run();
+    _mailOperations.add(operation);
+    try {
+      return await operation;
+    } finally {
+      _mailOperations.remove(operation);
+    }
+  }
+
+  Future<List<Email>> _fetchAndCache(
+    Future<List<Email>> Function() fetchRemote,
+    Future<List<Email>> Function() readLocal,
+  ) async {
+    // Pick up outbox deliveries in parallel with the authoritative list
+    // request so we do not pay two sequential network round-trips.
+    final drainFuture = _drain();
+    try {
+      final fresh = await fetchRemote();
+      await drainFuture;
+      await _store.upsertAll(fresh);
+      return fresh;
+    } catch (e) {
+      await drainFuture;
+      return _fallback(e, readLocal);
+    }
+  }
+
+  @override
+  Future<int> resetMail() => _resetInFlight ??= _clearMail().whenComplete(() {
+    _resetInFlight = null;
+  });
+
+  Future<int> _clearMail() async {
+    for (final operation in _mailOperations.toList()) {
+      try {
+        await operation;
+      } catch (_) {
+        // Failed reads have no cache writes left to wait for.
+      }
+    }
+    final deleted = await _inner.resetMail();
+    if (!kIsWeb) await _store.wipe();
+    return deleted;
+  }
+
   @override
   Future<List<Email>> getEmails({
     String? priority,
@@ -86,12 +141,9 @@ class LocalFirstEmailRepository implements EmailRepository {
     bool? completed,
     bool? active,
     int limit = 100,
-  }) async {
-    // Pick up anything the backend classified while we were away before
-    // asking for the list, so the two cannot disagree.
-    await _drain();
-    try {
-      final fresh = await _inner.getEmails(
+  }) {
+    return _fetchWithConcurrentDrain(
+      () => _inner.getEmails(
         priority: priority,
         category: category,
         actionRequired: actionRequired,
@@ -99,27 +151,21 @@ class LocalFirstEmailRepository implements EmailRepository {
         completed: completed,
         active: active,
         limit: limit,
-      );
-      await _store.upsertAll(fresh);
-      return fresh;
-    } catch (e) {
-      return _fallback(
-        e,
-        () => _store.query(
-          priority: priority,
-          category: category,
-          actionRequired: actionRequired,
-          viewed: viewed,
-          completed: completed,
-          active: active,
-          limit: limit,
-        ),
-      );
-    }
+      ),
+      () => _store.query(
+        priority: priority,
+        category: category,
+        actionRequired: actionRequired,
+        viewed: viewed,
+        completed: completed,
+        active: active,
+        limit: limit,
+      ),
+    );
   }
 
   @override
-  Future<Email?> getEmailById(String id) async {
+  Future<Email?> getEmailById(String id) => _trackMailOperation(() async {
     try {
       final fresh = await _inner.getEmailById(id);
       if (fresh != null) await _store.upsert(fresh);
@@ -132,22 +178,18 @@ class LocalFirstEmailRepository implements EmailRepository {
       }
       rethrow;
     }
+  });
+
+  @override
+  Future<List<Email>> getNeedsAttentionEmails() {
+    return _fetchWithConcurrentDrain(
+      () => _inner.getNeedsAttentionEmails(),
+      () => _store.query(active: true),
+    );
   }
 
   @override
-  Future<List<Email>> getNeedsAttentionEmails() async {
-    await _drain();
-    try {
-      final fresh = await _inner.getNeedsAttentionEmails();
-      await _store.upsertAll(fresh);
-      return fresh;
-    } catch (e) {
-      return _fallback(e, () => _store.query(active: true));
-    }
-  }
-
-  @override
-  Future<List<Email>> getDeadlineEmails({int? withinHours}) async {
+  Future<List<Email>> getDeadlineEmails({int? withinHours}) => _trackMailOperation(() async {
     try {
       final fresh = await _inner.getDeadlineEmails(withinHours: withinHours);
       await _store.upsertAll(fresh);
@@ -155,7 +197,7 @@ class LocalFirstEmailRepository implements EmailRepository {
     } catch (e) {
       return _fallback(e, () => _store.withDeadlines(withinHours: withinHours));
     }
-  }
+  });
 
   // ------------------------------------------------- write-through writes
 
@@ -372,11 +414,11 @@ class LocalFirstEmailRepository implements EmailRepository {
   /// Runs a mutation against the network and mirrors the authoritative result
   /// locally. The write is NOT attempted offline: a queued-mutation design
   /// needs conflict resolution against Gmail state, which is Phase 2 work.
-  Future<Email> _writeThrough(Future<Email> Function() op) async {
+  Future<Email> _writeThrough(Future<Email> Function() op) => _trackMailOperation(() async {
     final updated = await op();
     await _store.upsert(updated);
     return updated;
-  }
+  });
 
   /// Serves [fromCache] after a network failure, but only if the cache can
   /// actually answer. An empty cache rethrows [error] so the UI distinguishes

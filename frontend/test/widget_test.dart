@@ -26,7 +26,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 100));
 
     expect(find.text('Continue with Google'), findsOneWidget);
-    expect(find.text('NEEDS ATTENTION'), findsNothing);
+    expect(find.text('Needs attention'), findsNothing);
   });
 
   testWidgets('authenticated -> renders the main inbox', (tester) async {
@@ -59,8 +59,8 @@ void main() {
     await tester.pump(const Duration(milliseconds: 100));
 
     expect(find.text('Sorted'), findsOneWidget);
-    expect(find.text('NEEDS ATTENTION'), findsOneWidget);
-    expect(find.text('UPCOMING DEADLINES'), findsOneWidget);
+    expect(find.text('Needs attention'), findsOneWidget);
+    expect(find.text('Upcoming deadlines'), findsOneWidget);
   });
 
   testWidgets('profile switches the persisted AI mode', (tester) async {

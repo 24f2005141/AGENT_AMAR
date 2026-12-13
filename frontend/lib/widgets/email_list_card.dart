@@ -5,16 +5,19 @@ import '../models/email.dart';
 import '../theme/app_theme.dart';
 import '../theme/responsive.dart';
 import 'bouncy_tap.dart';
+import 'classification_picker_sheet.dart';
 import 'glass_container.dart';
 import 'priority_badge.dart';
 
 class EmailListCard extends StatelessWidget {
   final Email email;
+  final VoidCallback? onCorrectClassification;
   final VoidCallback onTap;
 
   const EmailListCard({
     super.key,
     required this.email,
+    this.onCorrectClassification,
     required this.onTap,
   });
 
@@ -22,13 +25,14 @@ class EmailListCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final isLowPriority = email.analysis.priority == PriorityLevel.low;
     final isCritical = email.analysis.priority == PriorityLevel.critical;
+    final categoryColor = primaryCategoryColor(email.primaryCategory);
 
     return BouncyTap(
       onTap: onTap,
       scaleLowerBound: 0.985,
       child: GlassContainer(
-        margin: const EdgeInsets.only(bottom: 8),
-        borderRadius: BorderRadius.circular(14),
+        margin: const EdgeInsets.only(bottom: 10),
+        borderRadius: BorderRadius.circular(18),
         borderWidth: 1,
         borderColor: isCritical
             ? AppColors.critical.withValues(alpha: 0.5)
@@ -41,28 +45,25 @@ class EmailListCard extends StatelessWidget {
                 ? null
                 : AppGradients.card,
         backgroundColor: isLowPriority ? AppColors.surface.withValues(alpha: 0.4) : null,
-        enableGlow: isCritical,
-        glowColor: AppColors.critical,
-        glowBlur: 14,
         padding: EdgeInsets.symmetric(
-          horizontal: 14,
-          vertical: isLowPriority ? 10 : 12,
+          horizontal: 16,
+          vertical: isLowPriority ? 12 : 14,
         ),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
               // Sender Avatar / Initials
               Container(
-                width: isLowPriority ? 28 : 34,
-                height: isLowPriority ? 28 : 34,
+                width: isLowPriority ? 30 : 40,
+                height: isLowPriority ? 30 : 40,
                 margin: const EdgeInsets.only(top: 2),
                 decoration: BoxDecoration(
                   color: isCritical
                       ? AppColors.critical.withValues(alpha: 0.2)
                       : isLowPriority
                           ? AppColors.mutedSlate.withValues(alpha: 0.2)
-                          : AppColors.secondarySurface,
-                  borderRadius: BorderRadius.circular(8),
+                          : categoryColor.withValues(alpha: 0.19),
+                  borderRadius: BorderRadius.circular(14),
                   border: Border.all(
                     color: isCritical
                         ? AppColors.critical.withValues(alpha: 0.4)
@@ -75,7 +76,7 @@ class EmailListCard extends StatelessWidget {
                     style: AppTheme.brandTitle(
                       fontSize: isLowPriority ? 10 : 12,
                       fontWeight: FontWeight.bold,
-                      color: isCritical ? AppColors.critical : AppColors.warmBeige,
+                      color: isCritical ? AppColors.critical : categoryColor,
                     ),
                   ),
                 ),
@@ -92,11 +93,12 @@ class EmailListCard extends StatelessWidget {
                       children: [
                         Expanded(
                           child: Text(
-                            email.senderName.toUpperCase(),
+                            email.senderName,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: AppTheme.label(
-                              fontSize: isLowPriority ? 10 : 11,
+                              fontSize: isLowPriority ? 11 : 12,
+                              letterSpacing: 0,
                               color: isLowPriority ? AppColors.textMuted : AppColors.textPrimary,
                               fontWeight: FontWeight.w700,
                             ),
@@ -107,7 +109,7 @@ class EmailListCard extends StatelessWidget {
                         // let it shrink rather than overflow the row.
                         Flexible(
                           child: Text(
-                            DateFormat('hh:mm a').format(email.receivedAt),
+                            DateFormat.jm().format(email.receivedAt.toLocal()),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             softWrap: false,
@@ -119,11 +121,11 @@ class EmailListCard extends StatelessWidget {
                     const SizedBox(height: 2),
                     Text(
                       email.subject,
-                      maxLines: 1,
+                      maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                       style: AppTheme.heading(
-                        fontSize: isLowPriority ? 12 : 14,
-                        fontWeight: FontWeight.w600,
+                        fontSize: isLowPriority ? 13 : 16,
+                        fontWeight: email.isUnread ? FontWeight.w700 : FontWeight.w600,
                         color: isLowPriority ? AppColors.textSecondary : AppColors.textPrimary,
                       ),
                     ),
@@ -147,24 +149,9 @@ class EmailListCard extends StatelessWidget {
                       crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
                         PriorityBadge(priority: email.analysis.priority, isCompact: true),
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                          decoration: BoxDecoration(
-                            color: AppColors.surface,
-                            borderRadius: BorderRadius.circular(4),
-                          ),
-                          child: ConstrainedBox(
-                            constraints: const BoxConstraints(maxWidth: 160),
-                            child: Text(
-                              email.analysis.category,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: AppTheme.label(
-                                fontSize: 9,
-                                color: AppColors.textMuted,
-                              ),
-                            ),
-                          ),
+                        ClassificationBadge(
+                          category: email.primaryCategory,
+                          onCorrect: onCorrectClassification,
                         ),
                         if (email.analysis.actionRequired && !email.userState.isCompleted) ...[
                           Container(
@@ -195,6 +182,7 @@ class EmailListCard extends StatelessWidget {
   }
 
   String _getInitials(String name) {
+    if (name.trim().isEmpty) return 'EM';
     final parts = name.trim().split(RegExp(r'\s+'));
     if (parts.isEmpty) return 'EM';
     if (parts.length == 1) return parts[0].substring(0, parts[0].length.clamp(1, 2)).toUpperCase();

@@ -4,16 +4,22 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
 
+import 'notification_service.dart';
 import 'push_messaging_service.dart';
 
-/// Must be a top-level function (FCM requirement). Our payloads always carry a
-/// `notification` block, so Android/iOS render the system notification for
-/// background / terminated messages automatically — this handler only needs to
-/// exist. Kept side-effect-free on purpose.
+/// Android deadline calls arrive as data messages so the app can request a
+/// full-screen ringing notification. Standard pushes are displayed by the OS.
 @pragma('vm:entry-point')
 Future<void> firebaseMessagingBackgroundHandler(RemoteMessage message) async {
-  // no-op: system tray handles display; the tap is picked up by
-  // getInitialMessage() / onMessageOpenedApp on next launch.
+  final data = message.data;
+  if (!NotificationService.isLiveDeadlineCall(data)) return;
+  final notifications = NotificationService();
+  await notifications.initialize();
+  await notifications.showRawPush(
+    title: data['title']?.toString() ?? 'Sorted deadline call',
+    body: data['body']?.toString() ?? 'An email deadline needs your attention.',
+    data: data,
+  );
 }
 
 Map<String, dynamic> _flatten(RemoteMessage m) {

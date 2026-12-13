@@ -183,8 +183,9 @@ def get_persistence_service(
 def get_deadline_monitor_service(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
+    settings: Settings = Depends(get_settings),
 ) -> DeadlineMonitorService:
-    return DeadlineMonitorService(db, user_pk=user.id)
+    return DeadlineMonitorService(db, user_pk=user.id, settings=settings)
 
 
 def get_reminder_service(
@@ -197,8 +198,9 @@ def get_reminder_service(
 def get_gmail_sync_service(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
+    settings: Settings = Depends(get_settings),
 ) -> GmailSyncService:
-    return GmailSyncService(db, user_pk=user.id)
+    return GmailSyncService(db, user_pk=user.id, settings=settings)
 
 
 def get_classification_feedback_service(

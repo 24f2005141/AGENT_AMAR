@@ -82,6 +82,7 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
         ("/reply-suggestions", "rate_limit_llm_per_minute"),
         ("/reply", "rate_limit_llm_per_minute"),
         ("/gmail/sync", "rate_limit_sync_per_minute"),
+        ("/devices/test-alert", "rate_limit_test_alert_per_minute"),
     )
 
     def __init__(self, app, settings):

@@ -45,9 +45,9 @@ class EmailRepository:
     def get_by_email_id(
         self, email_id: str, *, user_pk: int | None = None, with_children: bool = False
     ) -> EmailRecord | None:
-        stmt = select(EmailRecord).where(EmailRecord.email_id == email_id)
-        if user_pk is not None:
-            stmt = stmt.where(EmailRecord.user_pk == user_pk)
+        stmt = select(EmailRecord).where(
+            EmailRecord.email_id == email_id, EmailRecord.user_pk == user_pk,
+        )
         if with_children:
             stmt = stmt.options(
                 selectinload(EmailRecord.actions),

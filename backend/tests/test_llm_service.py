@@ -516,3 +516,44 @@ def test_null_behavior_unchanged():
     assert client.is_available is False
     with pytest.raises(LLMUnavailableError):
         client.complete_json("s", "u")
+
+def test_sdk_clients_are_reused_across_calls(monkeypatch):
+    genai = pytest.importorskip("google.genai")
+    openai = pytest.importorskip("openai")
+    counts = {"gemini": 0, "openai": 0}
+
+    class _FakeModels:
+        def generate_content(self, **_kw):
+            return _FakeGeminiResponse('{"ok": true}')
+
+    class _CountingGeminiClient:
+        def __init__(self, **_kw):
+            counts["gemini"] += 1
+            self.models = _FakeModels()
+
+    class _FakeCompletions:
+        def create(self, **_kw):
+            msg = type("Message", (), {"content": '{"ok": true}'})()
+            choice = type("Choice", (), {"message": msg})()
+            return type("Completion", (), {"choices": [choice]})()
+
+    class _CountingOpenAIClient:
+        def __init__(self, **_kw):
+            counts["openai"] += 1
+            completions = _FakeCompletions()
+            self.chat = type("Chat", (), {"completions": completions})()
+
+    monkeypatch.setattr(genai, "Client", _CountingGeminiClient)
+    monkeypatch.setattr(openai, "OpenAI", _CountingOpenAIClient)
+
+    g1 = GeminiLLMClient(api_key="pool-key-1", model="gemini-2.5-flash", timeout=9.0)
+    g2 = GeminiLLMClient(api_key="pool-key-1", model="gemini-2.5-flash", timeout=9.0)
+    assert g1.complete_json("s", "u") == {"ok": True}
+    assert g2.complete_json("s", "u") == {"ok": True}
+    assert counts["gemini"] == 1
+
+    q1 = GroqLLMClient(api_key="pool-key-2", model="openai/gpt-oss-20b", timeout=9.0)
+    q2 = GroqLLMClient(api_key="pool-key-2", model="openai/gpt-oss-20b", timeout=9.0)
+    assert q1.complete_json("s", "u") == {"ok": True}
+    assert q2.complete_json("s", "u") == {"ok": True}
+    assert counts["openai"] == 1

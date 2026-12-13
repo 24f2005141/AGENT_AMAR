@@ -1,8 +1,11 @@
 import 'package:flutter/material.dart';
+
+import '../widgets/sorted_sticker.dart';
 import '../models/agent_analysis.dart';
 import '../services/local_schedule_service.dart';
 import '../state/inbox_controller.dart';
 import '../theme/app_theme.dart';
+import '../widgets/classification_picker_sheet.dart';
 import '../theme/responsive.dart';
 import '../widgets/attention_email_card.dart';
 import '../widgets/bouncy_tap.dart';
@@ -52,6 +55,7 @@ class _NeedsAttentionScreenState extends State<NeedsAttentionScreen> {
 
     return Scaffold(
       appBar: AppBar(
+        backgroundColor: AppColors.tintedSurface(AppColors.high),
         title: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -159,11 +163,7 @@ class _NeedsAttentionScreenState extends State<NeedsAttentionScreen> {
                             child: Column(
                               mainAxisAlignment: MainAxisAlignment.center,
                               children: [
-                                Icon(
-                                  _showCompleted ? Icons.check_circle_outline : Icons.task_alt,
-                                  size: 48,
-                                  color: AppColors.mutedSlate,
-                                ),
+                                const SortedSticker(StickerArt.caughtUp, size: 132),
                                 const SizedBox(height: 12),
                                 Text(
                                   _showCompleted
@@ -189,6 +189,9 @@ class _NeedsAttentionScreenState extends State<NeedsAttentionScreen> {
                             final email = displayList[index];
                             return AttentionEmailCard(
                               email: email,
+                              onCorrectClassification: () => correctEmailClassification(
+                                context, email, widget.controller.submitClassificationFeedback,
+                              ),
                               isFeatured: email.isCritical && !_showCompleted,
                               onOpen: () {
                                 widget.controller.markViewed(email.id);

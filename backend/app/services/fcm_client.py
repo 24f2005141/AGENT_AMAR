@@ -13,6 +13,7 @@ from __future__ import annotations
 import json
 import threading
 from dataclasses import dataclass
+from datetime import datetime
 
 from app.core.config import Settings, get_settings
 from app.core.logging_setup import secure_logger
@@ -93,12 +94,37 @@ class FirebaseFcmClient(FcmClient):
         if not self._ensure():
             return FcmResult(ok=False, error=self._init_error or "fcm_init_failed")
         m = self._messaging
+        requires_alarm = str(data.get("requires_alarm", "")).lower() == "true"
+        severity = str(data.get("severity", "NORMAL")).upper()
+        ntype = str(data.get("type", ""))
+        if requires_alarm or severity in ("ALARM", "URGENT"):
+            channel_id = "agent_amar_urgent"
+        elif severity == "REMINDER" or ntype == "user_reminder":
+            channel_id = "agent_amar_reminders"
+        else:
+            channel_id = "agent_amar_general"
         try:
+            call_until = data.get("deadline_call_until")
+            if call_until:
+                expires_at = datetime.fromisoformat(call_until)
+                ttl = expires_at - datetime.now(expires_at.tzinfo)
+                if ttl.total_seconds() <= 0:
+                    return FcmResult(ok=False, error="deadline_expired")
+                msg = m.Message(
+                    token=token,
+                    data={**data, "title": title, "body": body},
+                    android=m.AndroidConfig(priority="high", ttl=ttl),
+                )
+                m.send(msg)
+                return FcmResult(ok=True)
             msg = m.Message(
                 token=token,
                 notification=m.Notification(title=title, body=body),
                 data={k: str(v) for k, v in data.items()},
-                android=m.AndroidConfig(priority="high"),
+                android=m.AndroidConfig(
+                    priority="high",
+                    notification=m.AndroidNotification(channel_id=channel_id),
+                ),
             )
             m.send(msg)
             return FcmResult(ok=True)

@@ -6,7 +6,7 @@ All reads are scoped to one owning user. No business logic here.
 from __future__ import annotations
 
 from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, load_only
 
 from app.db.models import ClassificationFeedback, EmailRecord
 
@@ -51,6 +51,18 @@ class ClassificationFeedbackRepository:
                 )
             ).all()
         )
+
+    def recent_examples(self, user_pk: int) -> list[tuple[ClassificationFeedback, EmailRecord]]:
+        stmt = (
+            select(ClassificationFeedback, EmailRecord)
+            .join(EmailRecord, EmailRecord.id == ClassificationFeedback.email_pk)
+            .options(load_only(EmailRecord.id, EmailRecord.sender_email, EmailRecord.subject))
+            .where(ClassificationFeedback.user_pk == user_pk,
+                   EmailRecord.user_pk == user_pk, EmailRecord.is_spam.is_(False))
+            .order_by(ClassificationFeedback.id.desc())
+            .limit(200)
+        )
+        return [(feedback, email) for feedback, email in self.session.execute(stmt)]
 
     def latest_valid_per_email(self) -> list[ClassificationFeedback]:
         """One row per email — the most recent feedback — but only for emails

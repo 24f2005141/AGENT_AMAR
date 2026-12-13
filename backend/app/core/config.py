@@ -139,11 +139,17 @@ class Settings(BaseModel):
     # (e.g. 900 = 15 min for lighter API usage; min 1s). Manual
     # ``POST /api/v1/gmail/sync`` still works and shares the per-user lock.
     gmail_sync_enabled: bool = True
-    gmail_sync_interval_seconds: int = 300
+    gmail_sync_interval_seconds: int = 15
     # Per-sync ceiling on newly-added messages. Hitting it is safe: the next sync
     # resumes from the last fully-consumed history record (idempotent pipeline —
     # no duplicates, no state reset), it just does the rest next cycle.
     gmail_sync_max_messages: int = 100
+    # Real-time Gmail push notifications (users.watch -> Cloud Pub/Sub ->
+    # POST /api/v1/gmail/webhook). Blank topic = fast polling fallback only.
+    gmail_pubsub_topic: str = ""
+    gmail_watch_label_ids: str = "INBOX"
+    gmail_webhook_token: str = ""
+    gmail_watch_renew_hours: int = 24
 
     # --- Deadline Monitoring + Reminder Escalation (Phase 10) ---
     # Quiet hours (local, [0..24)) — User Preferences §3 default 23:00–07:00.
@@ -280,6 +286,7 @@ class Settings(BaseModel):
     rate_limit_enabled: bool = True
     rate_limit_llm_per_minute: int = 6
     rate_limit_sync_per_minute: int = 12
+    rate_limit_test_alert_per_minute: int = 2
 
     # --- derived helpers ------------------------------------------------
     @property
@@ -376,6 +383,16 @@ class Settings(BaseModel):
             self.push_enabled
             and (self.firebase_credentials_file or self.firebase_credentials_json)
         )
+
+    @property
+    def gmail_watch_configured(self) -> bool:
+        """True when a Google Cloud Pub/Sub topic is set for Gmail push."""
+        return bool(self.gmail_pubsub_topic.strip())
+
+    @property
+    def gmail_watch_labels_list(self) -> list[str]:
+        """Label IDs passed to ``users.watch`` (empty = entire mailbox)."""
+        return [x.strip() for x in self.gmail_watch_label_ids.split(",") if x.strip()]
 
     @property
     def ml_classifier_model_path_resolved(self) -> Path:

@@ -221,7 +221,11 @@ class DtoMapper {
         break;
       case 'new_priority_email':
       default:
-        title = 'New Important Email Ingested';
+        title = severity == NotificationSeverity.alarm
+            ? 'URGENT ACTION REQUIRED'
+            : severity == NotificationSeverity.urgent
+                ? 'Urgent Email Received'
+                : 'New Important Email Ingested';
     }
 
     return NotificationEvent(

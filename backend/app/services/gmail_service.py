@@ -425,11 +425,22 @@ class GmailService:
         except Exception as exc:
             raise _translate_api_error(exc) from exc
 
+    def get_profile(self) -> tuple[str | None, str | None]:
+        """Return ``(history_id, email_address)`` from one ``users.getProfile`` call."""
+        try:
+            profile = self.service.users().getProfile(userId=self.user_id).execute()
+        except GmailNotConnectedError:
+            raise
+        except Exception as exc:
+            raise _translate_api_error(exc) from exc
+        hid = profile.get("historyId")
+        return (str(hid) if hid is not None else None), profile.get("emailAddress")
+
     def get_profile_email(self) -> str | None:
         """Return the connected account's email address, or ``None``."""
         try:
-            profile = self.service.users().getProfile(userId=self.user_id).execute()
-            return profile.get("emailAddress")
+            _, email = self.get_profile()
+            return email
         except Exception:
             return None
 
@@ -440,14 +451,53 @@ class GmailService:
 
         This is the sync baseline: process nothing before it, everything after.
         """
+        history_id, _ = self.get_profile()
+        return history_id
+
+    def watch(
+        self,
+        topic_name: str,
+        *,
+        label_ids: list[str] | None = None,
+        label_filter_behavior: str = "include",
+    ) -> dict[str, Any]:
+        """Register Gmail Pub/Sub push notifications via ``users.watch``.
+
+        Returns ``{"historyId": str | None, "expiration": datetime | None}``.
+        Gmail automatically pushes a Pub/Sub notification whenever a mailbox
+        change occurs (typically within seconds of arrival). Watches expire
+        after ~7 days and must be renewed periodically.
+        """
+        body: dict[str, Any] = {"topicName": topic_name}
+        if label_ids:
+            body["labelIds"] = list(label_ids)
+            body["labelFilterBehavior"] = label_filter_behavior
         try:
-            profile = self.service.users().getProfile(userId=self.user_id).execute()
+            response = (
+                self.service.users()
+                .watch(userId=self.user_id, body=body)
+                .execute()
+            )
         except GmailNotConnectedError:
             raise
         except Exception as exc:
             raise _translate_api_error(exc) from exc
-        hid = profile.get("historyId")
-        return str(hid) if hid is not None else None
+
+        hid = response.get("historyId")
+        expiration = internal_date_to_datetime(response.get("expiration"), "UTC")
+        return {
+            "historyId": str(hid) if hid is not None else None,
+            "expiration": expiration,
+        }
+
+    def stop_watch(self) -> None:
+        """Stop Gmail Pub/Sub push notifications via ``users.stop``."""
+        try:
+            self.service.users().stop(userId=self.user_id).execute()
+        except GmailNotConnectedError:
+            raise
+        except Exception as exc:
+            raise _translate_api_error(exc) from exc
 
     def list_added_message_ids_since(
         self,

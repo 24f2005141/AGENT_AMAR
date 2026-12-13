@@ -77,6 +77,7 @@ class _AgentActivityScreenState extends State<AgentActivityScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
+        backgroundColor: AppColors.tintedSurface(AppColors.info),
         title: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [

@@ -18,14 +18,39 @@ the primary with automatic failover.
 
 from __future__ import annotations
 
+import hashlib
 import json
+import threading
 from abc import ABC, abstractmethod
+from collections import OrderedDict
 from typing import Any
 
 import httpx  # always installed (fastapi.testclient); used by the Ollama client
 
 from app.core.config import Settings
 from app.services.llm_concurrency import LLMBusyError, inference_slot
+
+_SDK_CACHE_LOCK = threading.RLock()
+_SDK_CLIENTS: OrderedDict[tuple[Any, ...], Any] = OrderedDict()
+_SDK_CACHE_MAX = 16
+
+
+def _get_or_create_sdk_client(cache_key: tuple[Any, ...], factory: Any) -> Any:
+    """Reuse provider SDK clients (and their HTTP/TLS pools) across requests."""
+    with _SDK_CACHE_LOCK:
+        client = _SDK_CLIENTS.get(cache_key)
+        if client is not None:
+            _SDK_CLIENTS.move_to_end(cache_key)
+            return client
+        client = factory()
+        _SDK_CLIENTS[cache_key] = client
+        while len(_SDK_CLIENTS) > _SDK_CACHE_MAX:
+            _SDK_CLIENTS.popitem(last=False)
+        return client
+
+
+def _key_digest(secret: str) -> str:
+    return hashlib.sha256(secret.encode("utf-8")).hexdigest()[:16]
 
 
 class LLMError(Exception):
@@ -117,7 +142,10 @@ class AnthropicLLMClient(LLMClient):
             raise LLMUnavailableError("`anthropic` package is not installed.") from exc
 
         try:
-            client = anthropic.Anthropic(api_key=self._api_key, timeout=self._timeout)
+            client = _get_or_create_sdk_client(
+                ("anthropic", id(anthropic.Anthropic), _key_digest(self._api_key), self._timeout),
+                lambda: anthropic.Anthropic(api_key=self._api_key, timeout=self._timeout),
+            )
             message = client.messages.create(
                 model=self.model,
                 max_tokens=max_tokens,
@@ -154,7 +182,10 @@ class OpenAILLMClient(LLMClient):
             raise LLMUnavailableError("`openai` package is not installed.") from exc
 
         try:
-            client = OpenAI(api_key=self._api_key, timeout=self._timeout)
+            client = _get_or_create_sdk_client(
+                ("openai", id(OpenAI), _key_digest(self._api_key), self._timeout),
+                lambda: OpenAI(api_key=self._api_key, timeout=self._timeout),
+            )
             completion = client.chat.completions.create(
                 model=self.model,
                 max_tokens=max_tokens,
@@ -195,13 +226,19 @@ class GeminiLLMClient(LLMClient):
             raise LLMUnavailableError("`google-genai` package is not installed.") from exc
 
         try:
-            try:
-                client = genai.Client(
-                    api_key=self._api_key,
-                    http_options=types.HttpOptions(timeout=int(self._timeout * 1000)),
-                )
-            except Exception:  # older SDK without http_options timeout
-                client = genai.Client(api_key=self._api_key)
+            def _build_gemini() -> Any:
+                try:
+                    return genai.Client(
+                        api_key=self._api_key,
+                        http_options=types.HttpOptions(timeout=int(self._timeout * 1000)),
+                    )
+                except Exception:  # older SDK without http_options timeout
+                    return genai.Client(api_key=self._api_key)
+
+            client = _get_or_create_sdk_client(
+                ("gemini", id(genai.Client), _key_digest(self._api_key), self._timeout),
+                _build_gemini,
+            )
             response = client.models.generate_content(
                 model=self.model,
                 contents=user,
@@ -242,10 +279,13 @@ class GroqLLMClient(LLMClient):
             raise LLMUnavailableError("`openai` package is not installed.") from exc
 
         try:
-            client = OpenAI(
-                api_key=self._api_key,
-                base_url=self._BASE_URL,
-                timeout=self._timeout,
+            client = _get_or_create_sdk_client(
+                ("groq", id(OpenAI), _key_digest(self._api_key), self._BASE_URL, self._timeout),
+                lambda: OpenAI(
+                    api_key=self._api_key,
+                    base_url=self._BASE_URL,
+                    timeout=self._timeout,
+                ),
             )
             completion = client.chat.completions.create(
                 model=self.model,

@@ -270,7 +270,9 @@ def test_user_completes_action_mid_escalation(db, monitor):
     rec = make_monitored(db, remaining=timedelta(hours=2))
     assert _decision(monitor.run_deadline_check(NOW), rec.email_id).decision == "URGENT"
     for a in rec.actions:
-        PersistenceService(db).set_action_status(rec.email_id, a.action_ref, "COMPLETED")
+        PersistenceService(db, user_pk=rec.user_pk).set_action_status(
+            rec.email_id, a.action_ref, "COMPLETED"
+        )
     result = monitor.run_deadline_check(NOW)
     assert _decision(result, rec.email_id).decision == "COMPLETED"
     db.refresh(deadline_of(rec))

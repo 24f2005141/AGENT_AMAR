@@ -4,6 +4,7 @@ import 'package:http/testing.dart';
 import 'package:agent_amar/config/api_config.dart';
 import 'package:agent_amar/services/api_client.dart';
 import 'package:agent_amar/services/api_error.dart';
+import 'package:agent_amar/services/email_repository.dart';
 
 http.Response _json(int status, Map<String, dynamic> body) =>
     http.Response(_encode(body), status, headers: {'content-type': 'application/json'});
@@ -12,6 +13,20 @@ String _encode(Map<String, dynamic> m) =>
     '{${m.entries.map((e) => '"${e.key}":${e.value is String ? '"${e.value}"' : e.value}').join(',')}}';
 
 void main() {
+  test('mail reset explains when the server is missing the endpoint', () async {
+    for (final status in [404, 405]) {
+      final repository = ApiEmailRepository(client: ApiClient(
+        client: MockClient((request) async {
+          expect(request.method, 'POST');
+          expect(request.url.path, '/api/v1/emails/reset');
+          return _json(status, {'detail': 'Route unavailable'});
+        }),
+      ));
+      await expectLater(repository.resetMail(), throwsA(isA<ApiException>()
+          .having((error) => error.message, 'message', contains('server needs an update'))));
+    }
+  });
+
   test('401 AuthRequiredError triggers onUnauthorized exactly once', () async {
     var calls = 0;
     final client = ApiClient(
@@ -139,6 +154,44 @@ void main() {
     token = null; // logout / session cleared
     await client.get('/x'); // no header
     expect(seen, ['Bearer old', null]);
+  });
+
+  test('custom request timeout throws 408 ApiException.timeout', () async {
+    final client = ApiClient(
+      client: MockClient((_) async {
+        await Future<void>.delayed(const Duration(milliseconds: 80));
+        return _json(200, {'ok': true});
+      }),
+    );
+
+    await expectLater(
+      client.get('/slow', timeout: const Duration(milliseconds: 10)),
+      throwsA(
+        predicate<ApiException>((e) => e.statusCode == 408 && e.errorType == 'Timeout'),
+      ),
+    );
+  });
+
+  test('dismissDeadline interpolates emailId into URL path', () async {
+    Uri? seenUri;
+    String? seenMethod;
+    final repo = ApiEmailRepository(
+      client: ApiClient(
+        client: MockClient((req) async {
+          seenUri = req.url;
+          seenMethod = req.method;
+          return http.Response(
+            '{"email_id":"msg_42","gmail_message_id":"msg_42","sender_email":"a@b.com","subject":"Subj","primary_category":"IMPORTANT","priority_level":"HIGH","priority_score":50,"actions":[],"deadlines":[]}',
+            200,
+            headers: {'content-type': 'application/json'},
+          );
+        }),
+      ),
+    );
+
+    await repo.dismissDeadline('msg_42');
+    expect(seenMethod, 'PATCH');
+    expect(seenUri?.path, '/api/v1/emails/msg_42/deadlines/dismiss');
   });
 
   setUpAll(() {

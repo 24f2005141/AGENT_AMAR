@@ -13,7 +13,7 @@ user disagrees. :meth:`ClassificationFeedbackService.submit`:
     (and snapshots the classifier provenance onto the feedback row) for a future
     controlled retraining loop.
 
-Nothing here retrains a model. The ML model is untouched.
+Recent corrections also provide per-user overrides for recurring mail.
 """
 
 from __future__ import annotations
@@ -25,6 +25,7 @@ from sqlalchemy.orm import Session
 from app.db.models import ClassificationFeedback, EmailRecord
 from app.models.decision import PrimaryCategory
 from app.repositories import ClassificationFeedbackRepository, EmailRepository
+from app.services import delivery_service
 from app.services.audit_service import audit_record
 
 _VALID = {c.value for c in PrimaryCategory}
@@ -55,6 +56,27 @@ class ClassificationFeedbackService:
         self.user_pk = user_pk
         self.emails = EmailRepository(session)
         self.feedback = ClassificationFeedbackRepository(session)
+
+    def learned_category(self, record: EmailRecord, automatic: str) -> str | None:
+        sender = (record.sender_email or "").strip().casefold()
+        subject = " ".join((record.subject or "").casefold().split())
+        if not sender or not subject:
+            return None
+        votes: set[str] = set()
+        seen: set[int] = set()
+        for correction, email in self.feedback.recent_examples(self.user_pk):
+            if email.id == record.id or email.id in seen:
+                continue
+            seen.add(email.id)
+            if (correction.original_primary_category == automatic
+                    and (email.sender_email or "").strip().casefold() == sender
+                    and " ".join((email.subject or "").casefold().split()) == subject
+                    and correction.corrected_primary_category in _VALID):
+                votes.add(correction.corrected_primary_category)
+        if len(votes) == 1:
+            learned = next(iter(votes))
+            return learned if learned != automatic else None
+        return None
 
     def submit(self, email_id: str, category: object) -> EmailRecord:
         """Record a correction and update the email's canonical primary category.
@@ -99,6 +121,7 @@ class ClassificationFeedbackService:
         record.primary_category_source = "user"
         self.session.commit()
         self.session.refresh(record)
+        delivery_service.enqueue(self.session, self.user_pk, record)
 
         audit_record(
             "EMAIL_RECLASSIFIED",

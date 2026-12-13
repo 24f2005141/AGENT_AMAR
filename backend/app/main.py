@@ -281,6 +281,8 @@ def root() -> dict[str, Any]:
             "/api/v1/gmail/unread/process",
             "/api/v1/gmail/sync",
             "/api/v1/gmail/sync/status",
+            "/api/v1/gmail/watch",
+            "/api/v1/gmail/webhook",
             "/api/v1/emails",
             "/api/v1/emails/{email_id}",
             "/api/v1/emails/human-review",

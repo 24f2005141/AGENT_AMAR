@@ -30,6 +30,8 @@ class MainNavigationScreen extends StatefulWidget {
 class _MainNavigationScreenState extends State<MainNavigationScreen>
     with WidgetsBindingObserver {
   int _currentIndex = 0;
+  static const _tabAccents = [AppColors.warmBeige, AppColors.high,
+    AppColors.success, AppColors.info];
 
   @override
   void initState() {
@@ -111,7 +113,7 @@ class _MainNavigationScreenState extends State<MainNavigationScreen>
 
         return LayoutBuilder(
           builder: (context, constraints) {
-            final isTablet = constraints.maxWidth >= 600;
+            final isTablet = constraints.maxWidth >= 720;
 
             if (isTablet) {
               return Scaffold(
@@ -120,6 +122,8 @@ class _MainNavigationScreenState extends State<MainNavigationScreen>
                     children: [
                       NavigationRail(
                         selectedIndex: _currentIndex,
+                        indicatorColor: _tabAccents[_currentIndex].withValues(alpha: 0.20),
+                        groupAlignment: -0.65,
                         onDestinationSelected: _onTabSelected,
                         backgroundColor: AppColors.surface,
                         labelType: NavigationRailLabelType.all,
@@ -136,8 +140,8 @@ class _MainNavigationScreenState extends State<MainNavigationScreen>
                         ),
                         destinations: [
                           const NavigationRailDestination(
-                            icon: Icon(Icons.home_outlined),
-                            selectedIcon: Icon(Icons.home),
+                            icon: Icon(Icons.inbox_outlined),
+                            selectedIcon: Icon(Icons.inbox_rounded),
                             label: Text('Home'),
                           ),
                           NavigationRailDestination(
@@ -145,19 +149,19 @@ class _MainNavigationScreenState extends State<MainNavigationScreen>
                               isLabelVisible: pendingAttentionCount > 0,
                               label: Text('$pendingAttentionCount'),
                               backgroundColor: AppColors.critical,
-                              child: const Icon(Icons.task_alt_outlined),
+                              child: const Icon(Icons.task_alt_outlined, color: AppColors.high),
                             ),
                             selectedIcon: Badge(
                               isLabelVisible: pendingAttentionCount > 0,
                               label: Text('$pendingAttentionCount'),
                               backgroundColor: AppColors.critical,
-                              child: const Icon(Icons.task_alt),
+                              child: const Icon(Icons.task_alt, color: AppColors.high),
                             ),
                             label: const Text('Attention'),
                           ),
                           const NavigationRailDestination(
-                            icon: Icon(Icons.event_outlined),
-                            selectedIcon: Icon(Icons.event),
+                            icon: Icon(Icons.event_outlined, color: AppColors.success),
+                            selectedIcon: Icon(Icons.event, color: AppColors.success),
                             label: Text('Deadlines'),
                           ),
                           NavigationRailDestination(
@@ -166,14 +170,14 @@ class _MainNavigationScreenState extends State<MainNavigationScreen>
                               label: Text('$pendingRemindersCount'),
                               backgroundColor: AppColors.warmBeige,
                               textColor: AppColors.textDark,
-                              child: const Icon(Icons.notifications_none_outlined),
+                              child: const Icon(Icons.notifications_none_outlined, color: AppColors.info),
                             ),
                             selectedIcon: Badge(
                               isLabelVisible: pendingRemindersCount > 0,
                               label: Text('$pendingRemindersCount'),
                               backgroundColor: AppColors.warmBeige,
                               textColor: AppColors.textDark,
-                              child: const Icon(Icons.notifications),
+                              child: const Icon(Icons.notifications, color: AppColors.info),
                             ),
                             label: const Text('Reminders'),
                           ),
@@ -197,78 +201,59 @@ class _MainNavigationScreenState extends State<MainNavigationScreen>
                 index: _currentIndex,
                 children: screens,
               ),
-              bottomNavigationBar: SafeArea(
-                top: false,
-                child: Container(
-                  decoration: BoxDecoration(
-                    color: const Color(0xF50D1622),
-                    border: const Border(top: BorderSide(color: AppColors.borderLight, width: 1)),
-                    boxShadow: [
-                      BoxShadow(
-                        color: Colors.black.withValues(alpha: 0.35),
-                        blurRadius: 16,
-                        offset: const Offset(0, -4),
-                      ),
-                    ],
-                  ),
-                  child: BottomNavigationBar(
-                    currentIndex: _currentIndex,
-                    onTap: _onTabSelected,
-                    selectedLabelStyle: AppTheme.label(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w700,
-                      color: AppColors.warmBeige,
+              bottomNavigationBar: DecoratedBox(
+                decoration: const BoxDecoration(
+                  border: Border(top: BorderSide(color: AppColors.borderLight)),
+                ),
+                child: NavigationBar(
+                  height: 66,
+                  indicatorColor: _tabAccents[_currentIndex].withValues(alpha: 0.20),
+                  selectedIndex: _currentIndex,
+                  onDestinationSelected: _onTabSelected,
+                  destinations: [
+                    const NavigationDestination(
+                      icon: Icon(Icons.inbox_outlined),
+                      selectedIcon: Icon(Icons.inbox_rounded),
+                      label: 'Home',
                     ),
-                    unselectedLabelStyle: AppTheme.label(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w500,
-                      color: AppColors.textMuted,
+                    NavigationDestination(
+                      icon: Badge(
+                        isLabelVisible: pendingAttentionCount > 0,
+                        label: Text('$pendingAttentionCount'),
+                        backgroundColor: AppColors.critical,
+                        child: const Icon(Icons.task_alt_outlined, color: AppColors.high),
+                      ),
+                      selectedIcon: Badge(
+                        isLabelVisible: pendingAttentionCount > 0,
+                        label: Text('$pendingAttentionCount'),
+                        backgroundColor: AppColors.critical,
+                        child: const Icon(Icons.task_alt, color: AppColors.high),
+                      ),
+                      label: 'Attention',
                     ),
-                    items: [
-                      const BottomNavigationBarItem(
-                        icon: Icon(Icons.home_outlined),
-                        activeIcon: Icon(Icons.home),
-                        label: 'Home',
+                    const NavigationDestination(
+                      icon: Icon(Icons.event_outlined, color: AppColors.success),
+                      selectedIcon: Icon(Icons.event, color: AppColors.success),
+                      label: 'Deadlines',
+                    ),
+                    NavigationDestination(
+                      icon: Badge(
+                        isLabelVisible: pendingRemindersCount > 0,
+                        label: Text('$pendingRemindersCount'),
+                        backgroundColor: AppColors.warmBeige,
+                        textColor: AppColors.textDark,
+                        child: const Icon(Icons.notifications_none_outlined, color: AppColors.info),
                       ),
-                      BottomNavigationBarItem(
-                        icon: Badge(
-                          isLabelVisible: pendingAttentionCount > 0,
-                          label: Text('$pendingAttentionCount'),
-                          backgroundColor: AppColors.critical,
-                          child: const Icon(Icons.task_alt_outlined),
-                        ),
-                        activeIcon: Badge(
-                          isLabelVisible: pendingAttentionCount > 0,
-                          label: Text('$pendingAttentionCount'),
-                          backgroundColor: AppColors.critical,
-                          child: const Icon(Icons.task_alt),
-                        ),
-                        label: 'Attention',
+                      selectedIcon: Badge(
+                        isLabelVisible: pendingRemindersCount > 0,
+                        label: Text('$pendingRemindersCount'),
+                        backgroundColor: AppColors.warmBeige,
+                        textColor: AppColors.textDark,
+                        child: const Icon(Icons.notifications, color: AppColors.info),
                       ),
-                      const BottomNavigationBarItem(
-                        icon: Icon(Icons.event_outlined),
-                        activeIcon: Icon(Icons.event),
-                        label: 'Deadlines',
-                      ),
-                      BottomNavigationBarItem(
-                        icon: Badge(
-                          isLabelVisible: pendingRemindersCount > 0,
-                          label: Text('$pendingRemindersCount'),
-                          backgroundColor: AppColors.warmBeige,
-                          textColor: AppColors.textDark,
-                          child: const Icon(Icons.notifications_none_outlined),
-                        ),
-                        activeIcon: Badge(
-                          isLabelVisible: pendingRemindersCount > 0,
-                          label: Text('$pendingRemindersCount'),
-                          backgroundColor: AppColors.warmBeige,
-                          textColor: AppColors.textDark,
-                          child: const Icon(Icons.notifications),
-                        ),
-                        label: 'Reminders',
-                      ),
-                    ],
-                  ),
+                      label: 'Reminders',
+                    ),
+                  ],
                 ),
               ),
             );

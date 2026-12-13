@@ -61,6 +61,11 @@ def enqueue(session: Session, user_pk: int | None, record: EmailRecord) -> None:
         # An unowned legacy row has no device to deliver to.
         return
     try:
+        exists = session.scalar(select(EmailRecord.id).where(
+            EmailRecord.id == record.id, EmailRecord.user_pk == user_pk,
+        ).with_for_update())
+        if exists is None:
+            return
         payload = _detail_payload(session, record)
         session.execute(
             delete(PendingDelivery).where(

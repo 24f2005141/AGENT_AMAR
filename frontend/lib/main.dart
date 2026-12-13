@@ -153,6 +153,8 @@ class _AgentAmarAppState extends State<AgentAmarApp> {
       _authController.onAuthenticated = _pushService!.onAuthenticated;
       _authController.onBeforeLogout = _pushService!.onLogout;
       _pushService!.attachNavigator(_handleNotificationTap);
+      _pushService!.onDeadlineCall = _showDeadlineCall;
+      _pushService!.attachOnMessageReceived(() => _injectedController?.autoRefresh());
       _pushService!.initialize();
     }
 
@@ -211,6 +213,7 @@ class _AgentAmarAppState extends State<AgentAmarApp> {
   }
 
   void _handleForegroundAlarm(ScheduledEvent event) {
+    if (!event.isAlarm) return;
     if (event.isAlarm) {
       NotificationService().showForegroundAlarm(
         id: event.id,
@@ -241,7 +244,6 @@ class _AgentAmarAppState extends State<AgentAmarApp> {
         navContext,
         event: notifEvent,
         onOpenEmail: () {
-          Navigator.of(navContext, rootNavigator: true).pop();
           NotificationService().cancelEvent(event.id);
           if (event.emailId != null && event.emailId!.isNotEmpty) {
             _navigateToEmail(event.emailId!);
@@ -250,7 +252,6 @@ class _AgentAmarAppState extends State<AgentAmarApp> {
           }
         },
         onSnoozeBriefly: () {
-          Navigator.of(navContext, rootNavigator: true).pop();
           NotificationService().cancelEvent(event.id);
           LocalScheduleService().reschedule(
             event.id,
@@ -258,7 +259,6 @@ class _AgentAmarAppState extends State<AgentAmarApp> {
           );
         },
         onMarkComplete: () {
-          Navigator.of(navContext, rootNavigator: true).pop();
           NotificationService().cancelEvent(event.id);
           LocalScheduleService().cancel(event.id);
         },
@@ -352,6 +352,10 @@ class _AgentAmarAppState extends State<AgentAmarApp> {
   }
 
   Future<void> _handleNotificationTap(String? emailId, Map<String, dynamic> payload) async {
+    if (payload.containsKey('deadline_call_until')) {
+      await _showDeadlineCall(emailId, payload);
+      return;
+    }
     final actionId = payload['action_id'] as String?;
     final eventId = payload['scheduled_event_id'] is int
         ? payload['scheduled_event_id'] as int
@@ -375,10 +379,8 @@ class _AgentAmarAppState extends State<AgentAmarApp> {
       return;
     }
 
-    final isReminderOrAlarm = payload['type'] == 'scheduled_event' ||
-        payload['type'] == 'user_reminder' ||
-        payload['type'] == 'deadline_alarm' ||
-        payload['requires_alarm'] == true;
+    final isReminderOrAlarm = payload['type'] == 'deadline_alarm' ||
+        (eventId != null && payload['requires_alarm'] == true);
 
     if (isReminderOrAlarm) {
 
@@ -416,9 +418,82 @@ class _AgentAmarAppState extends State<AgentAmarApp> {
     }
   }
 
+  final Set<String> _presentedDeadlineCalls = {};
+
+  Future<void> _showDeadlineCall(String? emailId, Map<String, dynamic> payload) async {
+    if (!mounted) return;
+    final id = payload['notification_id']?.toString();
+    if (id == null) return;
+    final notifications = NotificationService();
+    if (payload['action_id'] == 'action_dismiss') {
+      _presentedDeadlineCalls.add(id);
+      await notifications.stopDeadlineCall(id);
+      return;
+    }
+    if (!NotificationService.isLiveDeadlineCall(payload)) {
+      await notifications.stopDeadlineCall(id);
+      if (emailId != null && emailId.isNotEmpty && _authController.isAuthenticated) {
+        await _navigateToEmail(emailId);
+      }
+      return;
+    }
+    final context = widget.navigatorKey?.currentContext ?? appNavigatorKey.currentContext;
+    if (context == null || !context.mounted || !_presentedDeadlineCalls.add(id)) return;
+    final navigator = Navigator.of(context, rootNavigator: true);
+    final route = MaterialPageRoute<bool>(
+        fullscreenDialog: true,
+        builder: (context) => Scaffold(
+          body: SafeArea(
+            child: Center(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.all(24),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Icon(Icons.ring_volume, size: 64),
+                    const SizedBox(height: 24),
+                    Text('Incoming deadline call',
+                        style: Theme.of(context).textTheme.headlineSmall,
+                        textAlign: TextAlign.center),
+                    const SizedBox(height: 12),
+                    const Text('A deadline is approaching on an email you haven’t opened.',
+                        textAlign: TextAlign.center),
+                    const SizedBox(height: 32),
+                    FilledButton.icon(
+                      onPressed: () => Navigator.of(context).pop(true),
+                      icon: const Icon(Icons.call),
+                      label: const Text('Answer and open email'),
+                    ),
+                    TextButton.icon(
+                      onPressed: () => Navigator.of(context).pop(false),
+                      icon: const Icon(Icons.call_end),
+                      label: const Text('Decline'),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+    );
+    final result = navigator.push(route);
+    final deadline = DateTime.parse(payload['deadline_call_until'].toString());
+    final ringTime = deadline.difference(DateTime.now()).inMilliseconds.clamp(0, 60000);
+    final timeout = Timer(Duration(milliseconds: ringTime), () {
+      if (navigator.mounted && route.isActive) navigator.removeRoute(route);
+    });
+    final answer = await result;
+    timeout.cancel();
+    await notifications.stopDeadlineCall(id);
+    if (mounted && answer == true && emailId != null && emailId.isNotEmpty) {
+      await _navigateToEmail(emailId);
+    }
+  }
+
   @override
   void dispose() {
     _alarmSub?.cancel();
+    _pushService?.onDeadlineCall = null;
     LocalScheduleService().stopForegroundTicker();
     if (_ownsAuthController) _authController.dispose();
     if (_ownsPushService) _pushService?.dispose();
@@ -443,6 +518,7 @@ class _AgentAmarAppState extends State<AgentAmarApp> {
           _injectedController = c;
           // inbox is ready — replay any push that arrived during startup
           _pushService?.attachNavigator(_handleNotificationTap);
+          _pushService?.attachOnMessageReceived(() => c.autoRefresh());
         },
       ),
     );

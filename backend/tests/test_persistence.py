@@ -6,7 +6,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from app.db.models import EmailRecord
+from app.db.models import EmailRecord, GmailSyncState, PendingDelivery
 from app.repositories import (
     ActionRepository,
     DeadlineRepository,
@@ -15,8 +15,11 @@ from app.repositories import (
     ProcessingRepository,
 )
 from app.services.persistence_service import PersistenceService
+from app.services.classification_feedback_service import ClassificationFeedbackService
+from tests.auth_helpers import seed_user
 from tests.persistence_helpers import (
     decision_for,
+    default_user_pk,
     internship_email,
     orchestrator,
     promo_email,
@@ -37,6 +40,54 @@ def test_persist_new_email(svc):
     assert rec.email_id == email.email_id
     assert rec.final_category == "INTERNSHIP"
     assert rec.priority_level in {"URGENT", "CRITICAL", "HIGH"}
+
+
+def test_same_provider_message_id_is_isolated_between_accounts(db):
+    first = PersistenceService(db, user_pk=default_user_pk(db))
+    second = PersistenceService(db, user_pk=seed_user(sub="duplicate-provider-id"))
+    mail = internship_email("gmail_shared_id")
+    original = first.persist_decision(mail, decision_for(mail))
+    first.mark_viewed(mail.email_id)
+
+    other_mail = mail.model_copy(update={"subject": "Another account's message"})
+    other = second.persist_decision(other_mail, decision_for(other_mail))
+    assert original.id != other.id
+    assert original.subject == mail.subject
+    assert original.is_viewed
+    assert other.subject == other_mail.subject
+    assert not other.is_viewed
+    assert second.persist_decision(other_mail, decision_for(other_mail)).id == other.id
+    assert EmailRepository(db).get_by_email_id(mail.email_id) is None
+
+
+def test_reset_mail_removes_unseen_and_resolved_mail_but_keeps_gmail_cursor(db):
+    from app.api.routes_state import reset_mail
+    from app.main import app
+
+    assert "post" in app.openapi()["paths"]["/api/v1/emails/reset"]
+    owner = default_user_pk(db)
+    other = seed_user(sub="mail-reset-other")
+    service = PersistenceService(db, user_pk=owner)
+    records = []
+    for message_id in ("reset_unseen", "reset_resolved"):
+        mail = internship_email(message_id)
+        records.append(service.persist_decision(mail, decision_for(mail)))
+    records[1].is_viewed = records[1].is_completed = True
+    db.add(GmailSyncState(user_pk=owner, last_history_id="12345"))
+    db.commit()
+    feedback = ClassificationFeedbackService(db, user_pk=owner)
+    feedback.submit(records[0].email_id, "IMPORTANT")
+    other_mail = internship_email("reset_other")
+    PersistenceService(db, user_pk=other).persist_decision(other_mail, decision_for(other_mail))
+    assert db.query(PendingDelivery).filter_by(user_pk=owner).count() == 2
+
+    assert reset_mail(service) == {"deleted": 2}
+    assert reset_mail(service) == {"deleted": 0}
+    assert db.query(EmailRecord).filter_by(user_pk=owner).count() == 0
+    assert db.query(EmailRecord).filter_by(user_pk=other).count() == 1
+    assert db.query(PendingDelivery).filter_by(user_pk=owner).count() == 0
+    assert feedback.feedback.list_for_user(owner) == []
+    assert db.query(GmailSyncState).filter_by(user_pk=owner).one().last_history_id == "12345"
 
 
 def test_retrieve_persisted_email(svc, db):

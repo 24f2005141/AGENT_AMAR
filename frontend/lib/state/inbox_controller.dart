@@ -41,6 +41,8 @@ class InboxController extends ChangeNotifier {
   String _currentFilter = 'all';
   bool _isLoading = false;
   bool _isRefreshing = false;
+  bool _isResettingMail = false;
+  int _mailGeneration = 0;
   String? _errorMessage;
   bool _isGmailConnected = true;
   String? _connectedAccountEmail;
@@ -104,6 +106,7 @@ class InboxController extends ChangeNotifier {
   }
 
   bool _disposed = false;
+  bool _autoRefreshInFlight = false;
 
   @override
   void dispose() {
@@ -140,10 +143,17 @@ class InboxController extends ChangeNotifier {
   /// here. Updates the UI only when something actually changed, and never
   /// surfaces a transient error.
   Future<void> autoRefresh() async {
-    if (_disposed || _isLoading || _isRefreshing) return;
+    if (_disposed || _isLoading || _isRefreshing || _isResettingMail || _autoRefreshInFlight) {
+      return;
+    }
+    _autoRefreshInFlight = true;
+    final generation = _mailGeneration;
     try {
-      final emails = await _repository.getEmails(active: true);
-      final notifications = await _repository.getNotifications();
+      final emailsFuture = _repository.getEmails(active: true);
+      final notificationsFuture = _repository.getNotifications();
+      final emails = await emailsFuture;
+      final notifications = await notificationsFuture;
+      if (generation != _mailGeneration) return;
 
       final changed =
           !_sameEmails(emails, _emails) ||
@@ -152,6 +162,7 @@ class InboxController extends ChangeNotifier {
       _emails = emails;
       _notifications = notifications;
       await _notificationService.syncBackendNotifications(_notifications);
+      if (generation != _mailGeneration) return;
       _reconcileDeadlineSchedule();
 
       final alarmEvent = _notifications
@@ -169,6 +180,8 @@ class InboxController extends ChangeNotifier {
       }
     } catch (_) {
       // ignore — the next tick tries again
+    } finally {
+      _autoRefreshInFlight = false;
     }
   }
 
@@ -280,6 +293,7 @@ class InboxController extends ChangeNotifier {
   // Getters
   bool get isLoading => _isLoading;
   bool get isRefreshing => _isRefreshing;
+  bool get isResettingMail => _isResettingMail;
   String? get errorMessage => _errorMessage;
   bool get isGmailConnected => _isGmailConnected;
   String? get connectedAccountEmail => _connectedAccountEmail;
@@ -427,12 +441,13 @@ class InboxController extends ChangeNotifier {
 
   Future<void> checkGmailStatus() async {
     try {
-      final status = await _repository.getAuthStatus();
+      final authFuture = _repository.getAuthStatus();
+      final syncFuture = _refreshGmailSyncStatus();
+      final status = await authFuture;
       _isGmailConnected = status.connected;
       _connectedAccountEmail = status.accountEmail;
-      if (status.connected) {
-        await _refreshGmailSyncStatus();
-      } else {
+      await syncFuture;
+      if (!status.connected) {
         _gmailMonitoringActive = false;
       }
       _notify();
@@ -475,16 +490,23 @@ class InboxController extends ChangeNotifier {
   }
 
   Future<void> loadData() async {
+    final generation = _mailGeneration;
     _isLoading = true;
     _errorMessage = null;
     notifyListeners();
 
     try {
-      _emails = await _repository.getEmails(active: true);
-      _notifications = await _repository.getNotifications();
+      final emailsFuture = _repository.getEmails(active: true);
+      final notificationsFuture = _repository.getNotifications();
+      final emails = await emailsFuture;
+      final notifications = await notificationsFuture;
+      if (generation != _mailGeneration) return;
+      _emails = emails;
+      _notifications = notifications;
 
       // Sync backend notifications with device local notifications
       await _notificationService.syncBackendNotifications(_notifications);
+      if (generation != _mailGeneration) return;
 
       // Hand any deadline the backend now reports to the OS scheduler, so it
       // fires later without the app, a fetch, or the backend. Reconciled, so
@@ -517,8 +539,11 @@ class InboxController extends ChangeNotifier {
   /// history views. Kept separate from the attention feed — a cheap GET, no
   /// Gmail sync. Safe to call repeatedly.
   Future<void> loadResolvedEmails() async {
+    final generation = _mailGeneration;
     try {
-      _resolvedEmails = await _repository.getEmails(active: false);
+      final emails = await _repository.getEmails(active: false);
+      if (generation != _mailGeneration) return;
+      _resolvedEmails = emails;
       _notify();
     } on ApiException catch (e) {
       if (!e.isAuthExpired) _errorMessage = e.message;
@@ -558,6 +583,34 @@ class InboxController extends ChangeNotifier {
   /// sync status (`baselined` / `synced` / `history_expired_rebaselined` /
   /// `skipped_locked`) is a normal outcome, not an error.
   Future<void> refreshInbox() async {
+    if (_isResettingMail) return;
+    await _refreshInbox();
+  }
+
+  Future<({int deleted, bool checked})?> resetMailAndCheck() async {
+    if (_isResettingMail || _isRefreshing) return null;
+    _isResettingMail = true;
+    _notify();
+    try {
+      final deleted = await _repository.resetMail();
+      _mailGeneration++;
+      _emails = [];
+      _resolvedEmails = [];
+      _notifications = [];
+      _activeAlarm = null;
+      _currentFilter = 'all';
+      _notify();
+      await _schedule.cancelMailEvents();
+      await _notificationService.clearMailNotifications();
+      final checked = await _refreshInbox(retryBusy: true);
+      return (deleted: deleted, checked: checked);
+    } finally {
+      _isResettingMail = false;
+      _notify();
+    }
+  }
+
+  Future<bool> _refreshInbox({bool retryBusy = false}) async {
     _isRefreshing = true;
     _errorMessage = null;
     notifyListeners();
@@ -566,7 +619,11 @@ class InboxController extends ChangeNotifier {
     unawaited(refreshSystemStatus());
 
     try {
-      final result = await _repository.syncGmail();
+      var result = await _repository.syncGmail();
+      if (retryBusy && result.isSkippedLocked) {
+        await Future<void>.delayed(const Duration(milliseconds: 750));
+        result = await _repository.syncGmail();
+      }
       _lastSyncStatus = result.status;
       // Any successful response means a monitoring baseline now exists.
       _gmailMonitoringActive = true;
@@ -576,6 +633,7 @@ class InboxController extends ChangeNotifier {
       // re-fetches emails + reminders + notifications and re-syncs device
       // notifications through the existing NotificationService.
       await loadData();
+      return result.isSynced && result.errors.isEmpty;
     } on ApiException catch (e) {
       // Session expiry: handled centrally (ApiClient.onUnauthorized).
       if (e.isGmailNotConnected) {
@@ -590,6 +648,7 @@ class InboxController extends ChangeNotifier {
       _isRefreshing = false;
       _notify();
     }
+    return false;
   }
 
   void setFilter(String filter) {

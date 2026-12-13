@@ -15,15 +15,16 @@ class CountdownTimerView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final now = DateTime.now();
-    final difference = deadline.difference(now);
+    final difference = deadline.difference(DateTime.now());
+    final urgency = DeadlineUrgency.fromRemaining(difference);
+    final color = urgency.color;
 
-    if (difference.isNegative) {
+    if (urgency == DeadlineUrgency.expired) {
       return Text(
-        'EXPIRED',
+        urgency.label,
         style: AppTheme.mono(
           fontSize: isLarge ? 14 : 11,
-          color: AppColors.critical,
+          color: color,
           fontWeight: FontWeight.bold,
         ),
       );
@@ -33,52 +34,54 @@ class CountdownTimerView extends StatelessWidget {
     final minutes = difference.inMinutes % 60;
     final seconds = difference.inSeconds % 60;
 
-    final formatted = '${hours.toString().padLeft(2, '0')}:${minutes.toString().padLeft(2, '0')}:${seconds.toString().padLeft(2, '0')}';
+    final formatted =
+        '${hours.toString().padLeft(2, '0')}:${minutes.toString().padLeft(2, '0')}:${seconds.toString().padLeft(2, '0')}';
 
-    final isUrgent = difference.inHours < 1;
-    final color = isUrgent ? AppColors.critical : AppColors.warmBeige;
-
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.center,
-      children: [
-        Icon(
-          Icons.timer_outlined,
-          size: isLarge ? 16 : 13,
-          color: color,
-        ),
-        const SizedBox(width: 4),
-        // The countdown string plus the LEFT suffix can exceed a narrow card
-        // at large font scales; let the value shrink before the row breaks.
-        Flexible(
-          child: Text(
-            formatted,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            softWrap: false,
-            style: AppTheme.countdown(
-              fontSize: isLarge ? 15 : 12,
-              color: color,
-            ),
-          ),
-        ),
-        if (showLabel) ...[
-          const SizedBox(width: 4),
-          Flexible(
-            child: Text(
-              'LEFT',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              softWrap: false,
-              style: AppTheme.mono(
-              fontSize: isLarge ? 11 : 9,
-                color: color.withValues(alpha: 0.8),
-                fontWeight: FontWeight.bold,
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 4),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            Icon(Icons.timer_outlined, size: isLarge ? 16 : 13, color: color),
+            const SizedBox(width: 4),
+            // Narrow cards still have room for the icon and time at large text scales.
+            Flexible(
+              child: Text(
+                formatted,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                softWrap: false,
+                style: AppTheme.countdown(
+                  fontSize: isLarge ? 15 : 12,
+                  color: color,
+                ),
               ),
             ),
-          ),
-        ],
-      ],
+            if (showLabel) ...[
+              const SizedBox(width: 4),
+              Flexible(
+                child: Text(
+                  urgency.label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  softWrap: false,
+                  style: AppTheme.label(
+                    fontSize: isLarge ? 12 : 10,
+                    color: color,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
     );
   }
 }

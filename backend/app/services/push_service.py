@@ -11,7 +11,7 @@ ids the app uses to fetch the authorised data after the user taps.
 
 from __future__ import annotations
 
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
@@ -19,7 +19,7 @@ from sqlalchemy.orm import Session, selectinload
 from app.core.config import Settings, get_settings
 from app.core.logging_setup import secure_logger
 from app.db.base import utcnow
-from app.db.models import EmailRecord, NotificationRecord
+from app.db.models import DeadlineRecord, EmailRecord, NotificationRecord
 from app.db.session import db_session
 from app.repositories.device_repository import DeviceRepository
 from app.services.fcm_client import FcmClient, build_fcm_client
@@ -35,11 +35,24 @@ _COPY: dict[str, tuple[str, str]] = {
     "user_reminder": ("Reminder", "You asked to be reminded about an email."),
 }
 _ALARM_COPY = ("Urgent: deadline alarm", "An urgent deadline needs action now.")
+_URGENT_EMAIL_COPY = ("Urgent email", "An urgent email needs your immediate attention.")
+_URGENT_DEADLINE_COPY = ("Urgent: deadline approaching", "An urgent email deadline needs your attention.")
 
 
-def render_copy(notification_type: str, *, requires_alarm: bool = False) -> tuple[str, str]:
+def render_copy(
+    notification_type: str,
+    *,
+    requires_alarm: bool = False,
+    severity: str = "NORMAL",
+) -> tuple[str, str]:
     if requires_alarm:
         return _ALARM_COPY
+    sev = (severity or "NORMAL").upper()
+    if sev in ("URGENT", "ALARM"):
+        if notification_type == "new_priority_email":
+            return _URGENT_EMAIL_COPY
+        if notification_type == "deadline_escalation":
+            return _URGENT_DEADLINE_COPY
     return _COPY.get(notification_type, ("AGENT AMAR", "You have a new notification."))
 
 
@@ -76,6 +89,7 @@ class PushNotificationService:
         severity: str = "NORMAL",
         email_id: str | None = None,
         requires_alarm: bool = False,
+        deadline_at: datetime | None = None,
     ) -> dict:
         """Send one notification to every active device of ``user_pk``. Never raises.
 
@@ -95,8 +109,13 @@ class PushNotificationService:
         sent = 0
         last_error: str | None = None
         for device in devices:
+            payload = data
+            # Older Android builds need the standard OS-rendered notification.
+            if (requires_alarm and type == "deadline_escalation" and deadline_at
+                    and device.platform == "android" and device.app_version == "1.0.1"):
+                payload = {**data, "deadline_call_until": deadline_at.isoformat()}
             try:
-                result = self.fcm.send(device.fcm_token, title=title, body=body, data=data)
+                result = self.fcm.send(device.fcm_token, title=title, body=body, data=payload)
             except Exception:  # noqa: BLE001 — a device must not break the loop
                 logger.warning("fcm send raised for device %s", device.id)
                 last_error = "exception"
@@ -160,8 +179,22 @@ def dispatch_unpushed(user_pk: int | None = None, *, fcm: FcmClient | None = Non
                     note.pushed_at = utcnow()
                     note.push_status = "no_owner"
                     continue
+                deadline_at = None
+                if note.notification_type == "deadline_escalation" and note.requires_alarm:
+                    deadline = session.get(DeadlineRecord, note.deadline_pk) if note.deadline_pk else None
+                    now = utcnow()
+                    if (note.email.is_viewed or note.email.is_completed or deadline is None
+                            or not deadline.is_monitoring or deadline.deadline_datetime is None
+                            or deadline.deadline_datetime <= now
+                            or (note.email.snoozed_until and note.email.snoozed_until > now)):
+                        note.pushed_at = now
+                        note.push_status = "no_longer_eligible"
+                        continue
+                    deadline_at = deadline.deadline_datetime
                 title, body = render_copy(
-                    note.notification_type, requires_alarm=note.requires_alarm
+                    note.notification_type,
+                    requires_alarm=note.requires_alarm,
+                    severity=note.severity,
                 )
                 res = svc.send_to_user(
                     owner,
@@ -172,6 +205,7 @@ def dispatch_unpushed(user_pk: int | None = None, *, fcm: FcmClient | None = Non
                     severity=note.severity,
                     email_id=note.email.email_id if note.email is not None else None,
                     requires_alarm=note.requires_alarm,
+                    deadline_at=deadline_at,
                 )
                 note.pushed_at = utcnow()
                 note.push_status = res["status"]
