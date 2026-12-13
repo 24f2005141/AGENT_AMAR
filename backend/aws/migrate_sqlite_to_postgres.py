@@ -1,10 +1,11 @@
-"""AGENT AMAR — SQLite to PostgreSQL Migration Script
+"""AGENT AMAR â€” SQLite to PostgreSQL Migration Script
 Migrates all existing records from local agent_amar.db into the production PostgreSQL database.
 Usage:
     python -m aws.migrate_sqlite_to_postgres --sqlite-path backend/agent_amar.db --postgres-url postgresql+psycopg://...
 """
 
 import argparse
+import os
 import sys
 from pathlib import Path
 from sqlalchemy import create_engine, select
@@ -107,7 +108,11 @@ def migrate(sqlite_path: str, postgres_url: str):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Migrate SQLite to PostgreSQL")
     parser.add_argument("--sqlite-path", default="backend/agent_amar.db", help="Path to SQLite db")
-    parser.add_argument("--postgres-url", required=True, help="PostgreSQL connection string")
+    parser.add_argument("--postgres-url", default=os.environ.get("DATABASE_URL"),
+                        help="PostgreSQL connection string (defaults to DATABASE_URL)")
     args = parser.parse_args()
+
+    if not args.postgres_url:
+        parser.error("--postgres-url or DATABASE_URL is required")
 
     migrate(args.sqlite_path, args.postgres_url)

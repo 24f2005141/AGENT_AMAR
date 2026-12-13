@@ -69,3 +69,7 @@ Replace the example URL with your backend origin. From `backend/`, run
 | Mail sync and notifications | [Gmail sync](docs/GMAIL_SYNC.md) · [Push notifications](docs/PUSH_NOTIFICATIONS.md) |
 | AI decision modes | [Jev integration](docs/JEV.md) · [Mode comparison](docs/benchmarks/AI_MODE_COMPARISON_2026-09-23.md) |
 | Deployment and data handling | [Deployment](docs/DEPLOYMENT.md) · [Security and encryption](docs/SECURITY.md) |
+
+## License
+
+Sorted's source code is available under the [MIT License](LICENSE).
